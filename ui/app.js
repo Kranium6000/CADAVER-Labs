@@ -1816,7 +1816,7 @@ async function load(route) {
   baseline = state?.baseline;
   cameraAfterUpdate = state?.camera;
   controls(state?.params, state?.parts);
-  await startLab();
+  await startLab(state?.lab);
 }
 async function fileAction(action) {
   cancelTests();
@@ -1889,7 +1889,7 @@ $("slicer").onclick = (e) =>
     await api("slicer", { change: e.shiftKey });
     msg("Sent to slicer");
   });
-const bridge = null, panel = $("updatePanel");
+const bridge = window.chrome?.webview, panel = $("updatePanel");
 let updating=false, cameraAfterUpdate;
 if(bridge) {
   $("updates").hidden=false;
@@ -1903,7 +1903,7 @@ if(bridge) {
     const data=e.data;
     $("updates").textContent=data.tag?"Update "+data.tag:"Updates";
     $("updates").classList.toggle("available",!!data.tag);
-    $("updateVersion").textContent="CADAVER "+data.version;
+    $("updateVersion").textContent="CADAVER LABS "+data.version;
     $("updateStatus").textContent=data.status;
     $("notes").textContent=data.notes||"";
     for (const id of ["automatic","download","experimental"]) $(id).checked=data.prefs[id];
@@ -1915,14 +1915,14 @@ if(bridge) {
   panel.oncancel=e=>{if(updating)e.preventDefault()};
   $("dismissUpdate").onclick=()=>{if(!updating)panel.close()};
   $("install").onclick=async()=>{
-    if(updating || busy || !project || $("open").disabled) {
+    if(updating || busy || pendingTurn || $("videoReview").open || $("editBox").open || !project || $("open").disabled) {
       $("updateStatus").textContent="Finish the current operation first."; return;
     }
     updating=true;
     $("install").disabled=true;
     try {
       window.cadaverCheckpoint=await api("checkpoint",{
-        code:project.code,editor:$("code").value,params:snapshot(),baseline,
+        lab:{originalSource,selectedRev,draft:$("promptText").value,anchor,photos:[...attached]},code:project.code,editor:$("code").value,params:snapshot(),baseline,
         variant:$("variant").value,parts:parts.filter(p=>p.checked).map(p=>p.value),
         camera:{yaw,pitch,zoom,ortho,size,target:target.toArray()}
       });
@@ -2084,14 +2084,21 @@ function activate(i){
   $("apply").onclick();
   populate();
 }
-async function startLab(){
+async function startLab(saved){
   resetPhotos();
-  originalSource=project.code;
+  originalSource=saved?.originalSource??project.code;
   $("projectName").textContent=project.name;
   $("promptText").value="";
   resetMark();
   selectedRev=0;
   labRows=await api("lab-history");
+  if(saved){
+    selectedRev=Math.min(saved.selectedRev,labRows.length);
+    $("promptText").value=saved.draft;
+    anchor=saved.anchor;
+    if(anchor)$("pickPoint").textContent="① "+anchor.join(" / ")+" mm  ×";
+    for(const id of saved.photos){attached.add(id);if($(id))$(id).checked=true;}
+  }
   populate();
 }
 async function account(login){
@@ -2169,7 +2176,7 @@ async function refreshPhotos(){
         continue;
       }
       const box=add(cell,"input","");
-      box.type="checkbox"; box.id=id;box.title="Attach to next message";
+      box.type="checkbox"; box.id=id;box.checked=attached.has(id);box.title="Attach to next message";
       box.style.cssText="width:16px;height:16px;accent-color:#ed5446";
       box.onchange=()=>{
         if(box.checked&&attached.size>=6){box.checked=false;msg("Select up to six photos");}

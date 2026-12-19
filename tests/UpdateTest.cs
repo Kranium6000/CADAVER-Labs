@@ -13,7 +13,7 @@ class UpdateTest {
         Check(Updates.Rank("v1.2.3-rc.3")<Updates.Rank("v1.2.3"));
         var hash=Updates.Hash(new MemoryStream(new byte[0]));
         Check(hash=="e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
-        var asset=new Updates.Asset { name="CADAVER-Setup.exe", digest="sha256:"+hash, size=1 };
+        var asset=new Updates.Asset { name="CADAVER-Labs-Setup.exe", digest="sha256:"+hash, size=1 };
         data[0].assets=new[]{asset};
         Check(Updates.Digest(data[0])==hash);
         asset.digest="bad";

@@ -21,10 +21,10 @@ class Updates {
     public class Preferences {
         public bool automatic = true, download = false, experimental = false;
     }
-    const string Repo = "Kranium6000/CADAVER";
-    const string Setup = "CADAVER-Setup.exe";
+    const string Repo = "Kranium6000/CADAVER-Labs";
+    const string Setup = "CADAVER-Labs-Setup.exe";
     static readonly JavaScriptSerializer json = new JavaScriptSerializer {MaxJsonLength=8000000};
-    static readonly string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CADAVER");
+    static readonly string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"CADAVER","Lab");
     static readonly string prefsPath = Path.Combine(root,"updates.json");
     static readonly HttpClient http = new HttpClient {Timeout=TimeSpan.FromMinutes(5)};
     readonly string version, folder;
@@ -60,7 +60,7 @@ class Updates {
         form=owner; web=browser; version="v"+installed; parent=pid;
         folder=Path.Combine(root,Guid.NewGuid().ToString("N"));
         ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
-        http.DefaultRequestHeaders.UserAgent.ParseAdd("CADAVER/"+installed);
+        http.DefaultRequestHeaders.UserAgent.ParseAdd("CADAVER-Labs/"+installed);
         try { prefs=json.Deserialize<Preferences>(File.ReadAllText(prefsPath))??new Preferences(); } catch {}
         web.WebMessageReceived += async (sender,e)=>{
             if (e.Source!=url) return;
@@ -137,7 +137,7 @@ class Updates {
         try {
             if(!ready) await Download();
             if(form.IsDisposed) return;
-            if(Process.GetProcessesByName("cadaver").Any(p=>p.Id!=parent)) throw new Exception("Close other CADAVER windows first.");
+            if(Process.GetProcessesByName("cadaver").Any(p=>p.Id!=parent)) throw new Exception("Close all other CADAVER and CADAVER LABS windows first.");
             string helper=Path.Combine(folder,"Restart.exe");
             File.Copy(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Restart.exe"),helper,true);
             var result=await web.ExecuteScriptAsync("window.cadaverCheckpoint || ''");

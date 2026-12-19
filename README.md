@@ -10,7 +10,7 @@ Download the **CADAVER-Labs-Windows** artifact from a successful run on main. Ex
 
 Use Try offline with Tray.scad first. Sign in with ChatGPT through Codex, then click Check. Open a trusted standalone SCAD file. Pick a surface and send a message. The active source, parameter snapshot, point coordinates and message go to Codex. Project history is local under %LOCALAPPDATA%/CADAVER/Lab/projects, keyed by file path. Reopen the same file and select a version. The original remains on disk. Use Code to copy a generated version. A separate Codex profile is stored under %LOCALAPPDATA%/CADAVER/Lab/codex. Uninstalling Lab leaves this data intact.
 
-The two layout options are Split and Compact. Project hides or shows the conversation. The prototype uses an independent thread per source path, not existing ChatGPT conversations. Review dimensions before export. CADAVER LABS does not auto-update or start print jobs.
+The two layout options are Split and Compact. Project hides or shows the conversation. The prototype uses an independent thread per source path, not existing ChatGPT conversations. Review dimensions before export. The Windows WebView2 app checks the public CADAVER-Labs releases at startup. Updates offers optional background downloads and Update & Restart. This requires a public repository and an initial installation of v1.0.12 or later. Direct printing is unavailable.
 
 ## Capture
 Use Capture on a trusted private network. Scan the temporary QR code with your phone. The PC must accept incoming connections on its private IPv4 interface. This is plain HTTP. Keep the link private. Stop ends uploads. Hide keeps the link active for up to ten minutes or 24 uploads. Reopen Capture after expiry. Phone images are converted to JPEG up to 2048 px. Keep originals on the phone. Enter actual dimensions in mm, then drag. Photos and annotations stay in the local project. Click a thumbnail to edit a copy. Check up to six photos to include them with the next Send to Codex. Remains lists previous revisions.
@@ -22,7 +22,7 @@ Record or choose 0.5–60 seconds (up to 120 MB) in Capture. Keep the tool stead
 
 ## Source and builds
 
-This independent repository retains the history of [lab/project-chat](https://github.com/Kranium6000/CADAVER/tree/lab/project-chat). The Windows workflow builds on pushes to main or manual dispatch. It tests the UI, builds Rust, packages dependencies and checks a silent installation. Use the workflow as the build recipe.
+This independent repository retains the history of [lab/project-chat](https://github.com/Kranium6000/CADAVER/tree/lab/project-chat). The Windows workflow builds on pushes to main or manual dispatch. It tests the UI, builds Rust, packages dependencies and checks a silent installation. Use the workflow as the build recipe. Bump Cargo.toml, Cargo.lock and setup.nsi and edit RELEASE.md to publish a new tested version.
 
 ## Model conventions
 

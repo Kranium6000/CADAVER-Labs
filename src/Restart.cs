@@ -16,7 +16,7 @@ class Restart {
         if(args.Length!=4 || !Regex.IsMatch(args[3],"^[0-9a-f]{32}$")) return 2;
         try {
             Wait(args[1]); Wait(args[0]);
-            string dir=AppDomain.CurrentDomain.BaseDirectory, path=Path.Combine(dir,"CADAVER-Setup.exe");
+            string dir=AppDomain.CurrentDomain.BaseDirectory, path=Path.Combine(dir,"CADAVER-Labs-Setup.exe");
             using(var input=File.OpenRead(path))
             using(var sha=SHA256.Create()) {
                 string actual=BitConverter.ToString(sha.ComputeHash(input)).Replace("-","").ToLowerInvariant();
@@ -26,10 +26,10 @@ class Restart {
                     if(p.ExitCode!=0) throw new Exception("Installation failed.");
                 }
             }
-            var exe=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","CADAVER","cadaver.exe");
+            var exe=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Programs","CADAVER-Lab","cadaver.exe");
             Process.Start(new ProcessStartInfo(exe,"--resume "+args[3]){UseShellExecute=false,WorkingDirectory=Path.GetDirectoryName(exe)});
             try {File.Delete(path);} catch {}
             return 0;
-        } catch(Exception e) { MessageBox.Show(e.Message,"CADAVER update failed"); return 1; }
+        } catch(Exception e) { MessageBox.Show(e.Message,"CADAVER LABS update failed"); return 1; }
     }
 }

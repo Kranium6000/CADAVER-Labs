@@ -1,0 +1,1 @@
+First CADAVER LABS build with its own update channel. Install this build manually once. Use Updates for later versions when the repository is public. Labs verifies the installer against GitHub’s SHA-256 digest and the release checksum before restarting. The original CADAVER app uses a separate channel.
