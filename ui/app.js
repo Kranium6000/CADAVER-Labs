@@ -2307,5 +2307,7 @@ async function reviewVideo(id,data){
  }
  $("speechRetry").onclick=()=>run(true);$("draftBrief").onclick=()=>run(false);
  preview(0);update();dialog.showModal();
- if(!text.value)run(true);
+ $("speechRetry").hidden=!!data.silent;
+ if(data.silent)status.textContent="Frames only · type the measurements and instructions above.";
+ else if(!text.value)run(true);
 }

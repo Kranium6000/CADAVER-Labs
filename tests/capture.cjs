@@ -39,6 +39,7 @@ module.exports=async(browser,buffer)=>{
  const frames=()=>JSON.parse(packet.subarray(4,(packet.readUInt32LE()&0x7fffffff)+4).toString());
  assert.ok(frames().length>=1);
  packet=null;
+ await p.evaluate(()=>{window.Mediabunny.Input.prototype.getAudioTracks=async()=>[];});
  await p.setInputFiles("#movie","long.mov");
  await p.click("#uploadClip");
  await p.waitForFunction(()=>document.querySelector("#status").textContent.includes("Open the video")||document.querySelector("#status").textContent.includes("failed"),null,{timeout:60000});
@@ -57,4 +58,12 @@ module.exports=async(browser,buffer)=>{
  await p.evaluate(()=>prepareAudio("a".repeat(32),()=>true));
  assert.ok(Math.abs(pcm.length-75000*32)<32000);
  assert.ok(pcm.some(x=>x!==0));
+ packet=null;
+ await p.setInputFiles("#movie",{name:"unrecognized.webm",mimeType:"video/webm",buffer:Buffer.from(clip)});
+ await p.click("#uploadClip");
+ await p.waitForSelector("#framesOnly",{timeout:8000});
+ assert.equal(packet,null);
+ await p.click("#framesOnly");
+ await p.waitForFunction(()=>document.querySelector("#status").textContent.includes("Frames saved"));
+ assert.equal(packet.readUInt32LE()-0x40000000,packet.length-4);
 };

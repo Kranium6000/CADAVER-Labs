@@ -47,10 +47,11 @@ fn store(dir:&std::path::Path,v:&Value)->Result<String>{
 fn clip(dir:&std::path::Path,data:&[u8])->Result<String>{
     let n=u32::from_le_bytes(data.get(..4).ok_or("Header")?.try_into()?) as usize;
     let encoded=n&0x80000000!=0;
-    let n=n&0x7fffffff;
+    let silent=n&0x40000000!=0;
+    let n=n&0x3fffffff;
     let frames:Vec<Value>=serde_json::from_slice(data.get(4..4+n).ok_or("Frames")?)?;
     let pcm=&data[4+n..];
-    if pcm.is_empty() || pcm.len()>24_000_000 || !(1..=60).contains(&frames.len()){return Err("Clip length".into());}
+    if silent!=pcm.is_empty() || (silent && encoded) || pcm.len()>24_000_000 || !(1..=60).contains(&frames.len()){return Err("Clip length".into());}
     for f in &frames {
         let v=json!({"clean":f["image"],"marked":f["image"],"thumb":f["thumb"],"marks":[],"note":""});
         validate(&v)?;
@@ -60,9 +61,9 @@ fn clip(dir:&std::path::Path,data:&[u8])->Result<String>{
     let file=item(dir,&id)?;
     if encoded{
         fs::write(file.with_extension("track"),pcm)?;
-    }else{save_pcm(&file,pcm)?;}
+    }else if !silent{save_pcm(&file,pcm)?;}
     let tmp=file.with_extension("part");
-    fs::write(&tmp,serde_json::to_vec(&json!({"frames":frames,"thumb":frames[0]["thumb"],"note":"Video · Review on PC"}))?)?;
+    fs::write(&tmp,serde_json::to_vec(&json!({"silent":silent,"frames":frames,"thumb":frames[0]["thumb"],"note":"Video · Review on PC"}))?)?;
     fs::rename(tmp,file)?;
     Ok(id)
 }
@@ -250,5 +251,21 @@ fn five_minutes(){
     audio(&dir,&body).unwrap();
     assert_eq!(fs::metadata(dir.join(format!("{id}.wav"))).unwrap().len(),9600044);
     assert!(audio(&dir,id.as_bytes()).unwrap().is_empty());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn explicit_frames_only(){
+    let dir=std::env::temp_dir().join(nonce());
+    fs::create_dir(&dir).unwrap();
+    let jpeg="data:image/jpeg;base64,/9j/AA==";
+    let header=serde_json::to_vec(&json!([{"time":0.4,"image":jpeg,"thumb":jpeg}])).unwrap();
+    let mut packet=((header.len() as u32)|0x40000000).to_le_bytes().to_vec();
+    packet.extend(header);
+    let id=clip(&dir,&packet).unwrap();
+    assert_eq!(read(&dir,&id).unwrap()["silent"],true);
+    assert!(!dir.join(format!("{id}.wav")).exists());
+    packet.push(0);
+    assert!(clip(&dir,&packet).is_err());
     fs::remove_dir_all(dir).unwrap();
 }

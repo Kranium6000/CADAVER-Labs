@@ -14,9 +14,10 @@ small,p{font-size:13px;color:#c0b9b1}#send{background:#e94939;border:0;color:whi
 <section id="sources"><label>Take photo<input hidden type="file" accept="image/*" capture="environment"></label><label>Photo library<input id="files" hidden type="file" accept="image/*" multiple></label></section>
 <section id="videos"><label>Record video<input hidden id="record" type="file" capture="environment" accept="video/*"></label><label>Choose video<input hidden id="movie" type="file" accept="video/*"></label></section>
 <div id="clipPanel" hidden>
-<video id="film" playsinline controls muted preload="auto" style="width:100%;max-height:34vh"></video>
+<video id="film" playsinline controls preload="auto" style="width:100%;max-height:34vh"></video>
 <p>Up to 5 min · 2 GB. Say dimensions in Swedish and hold the calipers in view. Only audio and sampled frames go to the PC over local HTTP.</p>
 <button id="uploadClip" style="background:#bf3228;width:100%">Send video evidence to PC</button>
+<button hidden id="framesOnly" style="width:100%;margin-top:8px">Send frames only · no audio</button>
 </div>
 <p id="status">Add photos to Evidence on your PC. Only use trusted Wi-Fi.</p>
 <main hidden id="work">
@@ -148,7 +149,7 @@ for(const id of ["record","movie"])el(id).onchange=e=>{
  const file=e.target.files[0];if(!file)return;
  if(file.size>2000000000){el("clipPanel").hidden=true;return say("Trim to 2 GB or less first.");}
  if(movieFile)URL.revokeObjectURL(film.src);
- movieFile=file;film.src=URL.createObjectURL(file);film.load();
+ el("framesOnly").hidden=true;movieFile=file;film.src=URL.createObjectURL(file);film.load();
  el("clipPanel").hidden=false;say("Review the clip before sending.");
 };
 function waitMedia(event){
@@ -162,14 +163,77 @@ function waitMedia(event){
   film.addEventListener(event,on);film.addEventListener("error",fail);
  });
 }
-el("uploadClip").onclick=async()=>{
- document.body.inert=true;
- try{
-  film.pause();
-  if(film.readyState<1)await waitMedia("loadedmetadata");
-  const seconds=film.duration;
-  if(!(seconds>=.5&&seconds<=300))throw Error("Choose a clip between 0.5 seconds and 5 minutes.");
-  say("Reading the audio track…");
+// Independent fallback for unfragmented QuickTime / ISO BMFF. Read only the
+// movie tables and the selected AAC chunks, even when the file is several GB.
+async function recoverAAC(file){
+ const type=(v,i)=>String.fromCharCode(v.getUint8(i),v.getUint8(i+1),v.getUint8(i+2),v.getUint8(i+3));
+ const u64=(v,i)=>v.getUint32(i)*4294967296+v.getUint32(i+4);
+ const word=n=>{const b=new DataView(new ArrayBuffer(4));b.setUint32(0,n);return b.buffer};
+ function atom(v,i,end,base=0){
+  const n=v.getUint32(i),header=n===1?16:8;
+  const size=n===1?u64(v,i+8):n||end-base-i;
+  if(size<header||base+i+size>end)throw Error("Invalid media box");
+  return {start:base+i,body:base+i+header,end:base+i+size,name:type(v,i+4)};
+ }
+ let moov;const media=[];
+ for(let at=0,k=0;at+8<=file.size&&k<4096;k++){
+  const h=new DataView(await file.slice(at,at+16).arrayBuffer()),b=atom(h,0,file.size,at);
+  if(b.name==="moov"&&b.end-b.body<=16000000)moov=await file.slice(b.body,b.end).arrayBuffer();
+  if(b.name==="mdat")media.push(b);
+  at=b.end;
+ }
+ if(!moov||!media.length)throw Error("No movie tables");
+ const v=new DataView(moov);
+ function boxes(parent){
+  const list=[];
+  for(let i=parent.body;i+8<=parent.end;){
+   const b=atom(v,i,parent.end);list.push(b);i=b.end;
+   if(list.length>4096)throw Error("Too many boxes");
+  }
+  return list;
+ }
+ const get=(p,key)=>boxes(p).find(b=>b.name===key);
+ const raw=b=>moov.slice(b.start,b.end);
+ const box=(name,...parts)=>new Blob([word(8+parts.reduce((s,p)=>s+(p.size??p.byteLength),0)),name,...parts]);
+ const root={body:0,end:v.byteLength};
+ for(const trak of boxes(root).filter(b=>b.name==="trak")){
+  try{
+   const mdia=get(trak,"mdia"),handler=get(mdia,"hdlr");
+   if(type(v,handler.body+8)!=="soun")continue;
+   const minf=get(mdia,"minf"),stbl=get(minf,"stbl"),desc=get(stbl,"stsd");
+   if(type(v,desc.body+12)!=="mp4a")continue;
+   const offsets=get(stbl,"stco")||get(stbl,"co64"),map=get(stbl,"stsc"),sizes=get(stbl,"stsz");
+   const stride=offsets.name==="stco"?4:8;
+   const read=(b,i)=>{if(b.body+i+4>b.end)throw Error("Truncated table");return v.getUint32(b.body+i)};
+   const chunks=read(offsets,4),runs=read(map,4),fixed=read(sizes,4),count=read(sizes,8);
+   if(!chunks||chunks>50000||!runs||runs>chunks||!count||count>100000||read(map,8)!==1)continue;
+   const ftyp=box("ftyp",new TextEncoder().encode("M4A "),word(0),new TextEncoder().encode("isommp42"));
+   const slices=[],index=new Uint8Array(chunks*4),idx=new DataView(index.buffer);
+   let run=0,total=0,sample=0;
+   for(let j=0;j<chunks;j++){
+    if(run+1<runs&&read(map,8+12*(run+1))===j+1)run++;
+    const amount=read(map,12+12*run);
+    if(!amount||sample+amount>count||read(map,16+12*run)!==1)throw Error("Sample map");
+    let len=0;
+    for(let k=0;k<amount;k++,sample++)len+=fixed||read(sizes,12+sample*4);
+    const start=stride===4?read(offsets,8+j*4):u64(v,offsets.body+8+j*8);
+    if(!media.some(b=>start>=b.body&&start+len<=b.end)||total+len>24000000)throw Error("Audio range");
+    idx.setUint32(4*j,ftyp.size+8+total);
+    slices.push(file.slice(start,start+len));total+=len;
+   }
+   if(sample!==count||!total)continue;
+   const table=box("stbl",raw(desc),raw(get(stbl,"stts")),raw(map),raw(sizes),box("stco",word(0),word(chunks),index));
+   const info=box("minf",raw(get(minf,"smhd")),raw(get(minf,"dinf")),table);
+   const sound=box("mdia",raw(get(mdia,"mdhd")),raw(handler),info);
+   const head=raw(get(trak,"tkhd"));new DataView(head).setUint8(11,3);
+   const edit=get(trak,"edts");
+   const movie=box("moov",raw(get(root,"mvhd")),box("trak",head,...(edit?[raw(edit)]:[]),sound));
+   return await new Blob([ftyp,box("mdat",...slices),movie]).arrayBuffer();
+  }catch{continue}
+ }
+ throw Error("No readable AAC track");
+}
+async function extractAudio(){
   if(!window.Mediabunny){
    await new Promise((ok,fail)=>{
     const script=document.createElement("script");script.src="/media.js";
@@ -181,8 +245,7 @@ el("uploadClip").onclick=async()=>{
   const input=new M.Input({formats:M.ALL_FORMATS,source:new M.BlobSource(movieFile)});
   const target=new M.BufferTarget();
   try{
-   const track=await input.getPrimaryAudioTrack();
-   if(!track)throw Error("No sound track. Record with the microphone on.");
+   if(!(await input.getAudioTracks()).length)throw Error("Audio track not recognized.");
    const webm=movieFile.type.includes("webm")||/\.webm$/i.test(movieFile.name);
    const output=new M.Output({format:webm?new M.WebMOutputFormat():new M.Mp4OutputFormat(),target});
    const copy=await M.Conversion.init({input,output,video:{discard:true},tags:{}});
@@ -190,6 +253,31 @@ el("uploadClip").onclick=async()=>{
    await copy.execute();
   }finally{input.dispose()}
   if(!target.buffer?.byteLength||target.buffer.byteLength>24000000)throw Error("Audio too large. Try a shorter clip.");
+  return target.buffer;
+}
+el("uploadClip").onclick=()=>sendVideo(false);
+el("framesOnly").onclick=()=>sendVideo(true);
+async function sendVideo(silent){
+ document.body.inert=true;
+ try{
+  film.pause();
+  if(film.readyState<1)await waitMedia("loadedmetadata");
+  const seconds=film.duration;
+  if(!(seconds>=.5&&seconds<=300))throw Error("Choose a clip between 0.5 seconds and 5 minutes.");
+  say("Reading the audio track…");
+  let audio=new ArrayBuffer(0);
+  if(!silent){
+   try{audio=await extractAudio()}
+   catch{
+    say("Checking alternate audio tracks…");
+    try{audio=await recoverAAC(movieFile)}
+    catch{
+     el("framesOnly").hidden=false;
+     say("Capture could not read this clip’s audio. Try another export or send frames only and enter the measurements on the PC.");
+     return;
+    }
+   }
+  }
   const frames=[],n=Math.min(60,Math.ceil(seconds)),canvas=document.createElement("canvas");
   function jpeg(size){
    const ratio=Math.min(1,size/Math.max(film.videoWidth,film.videoHeight));
@@ -204,12 +292,12 @@ el("uploadClip").onclick=async()=>{
    frames.push({time:+time.toFixed(2),image:jpeg(seconds>60?768:896),thumb:jpeg(160)});
   }
   const bytes=new TextEncoder().encode(JSON.stringify(frames));
-  const packet=new Blob([new Uint32Array([bytes.length+0x80000000]),bytes,target.buffer]);
+  const packet=new Blob([new Uint32Array([bytes.length+(silent?0x40000000:0x80000000)]),bytes,audio]);
   if(packet.size>40000000)throw Error("Too much detail. Trim the clip and retry.");
-  say("Sending audio and frames…");
+  say(silent?"Sending frames only…":"Sending audio and frames…");
   const res=await fetch("/clip",{method:"POST",headers:{"X-Capture":location.hash.slice(1)},body:packet});
   if(!res.ok)throw Error("Check the session and try again.");
-  say("Saved in Evidence. Open the video on your PC to transcribe.");
+  say(silent?"Frames saved without audio. Enter notes in Evidence.":"Saved in Evidence. Open the video on your PC to transcribe.");
   el("clipPanel").hidden=true;URL.revokeObjectURL(film.src);movieFile=null;
   el("movie").value=el("record").value="";
  }catch(e){say("Video failed. "+e.message);}
