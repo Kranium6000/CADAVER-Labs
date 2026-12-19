@@ -15,7 +15,7 @@ static class Window {
         var url = new Uri(args[0]);
         bool failed = false;
         using (var form = new Form {
-            Text = "CADAVER", BackColor = Color.FromArgb(21,21,21),
+            Text = "CADAVER LABS", BackColor = Color.FromArgb(21,21,21),
             Icon = new Icon(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"CADAVER.ico")),
             StartPosition = FormStartPosition.CenterScreen,
             Size = new Size(Math.Min(1440,Screen.PrimaryScreen.WorkingArea.Width),

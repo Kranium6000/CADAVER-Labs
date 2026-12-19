@@ -1,26 +1,32 @@
-# CADAVER 1.0.11
+# CADAVER LABS
 
-A private Windows x64 parametric model viewer. Rust runs OpenSCAD 2026.12.14 (Manifold) locally. Three.js draws its binary STL output in a Windows Forms WebView2 window with Edge fallback. Use Windows 10/11 with WebGL2 and Edge. No administrator access needed. Exit the window before upgrading. Closing the native window exits after any active operation. Closing the last fallback window requests shutdown after a two-second refresh grace period. A three-minute idle timeout covers lost close notifications.
+Private Windows x64 workspace for parametric OpenSCAD design, project conversations, mobile references and print preparation.
 
-Open a trusted UTF-8 .scad file in a writable folder. Temporary source files live beside it to preserve relative includes. Preview uses real geometry. The sample tray uses reduced tessellation while dragging. Complex scenes may take time. Avoid untrusted scripts.
+[Windows builds](https://github.com/Kranium6000/CADAVER-Labs/actions/workflows/windows.yml) · [Original CADAVER](https://github.com/Kranium6000/CADAVER)
 
-Adjust values, save parameter variants beside the file as .cadaver.json, or edit the in-memory source under Code. Applying code resets controls. Source edits are temporary. Export STL prompts for a destination per checked part. Select the Anycubic Slicer Next executable the first time, Shift-click to change it. The button opens the last export. Edge consistency and 250 mm axis limits are basic checks, not a printability guarantee.
+Download the **CADAVER-Labs-Windows** artifact from a successful run on main. Extract the ZIP and run `CADAVER-Labs-Setup.exe`. Close the previous Lab build first. The installer reuses the Lab installation folder and local project store. Stable CADAVER stays installed separately.
 
-Left drag orbits, middle/right drag pans, wheel zooms. Click a cube face to align. Tools includes section planes, a surface point ruler (use without clipping), overhang shading, wireframe, transparency, color and lighting. Section planes affect display only.
+## Getting started
+
+Use Try offline with Tray.scad first. Sign in with ChatGPT through Codex, then click Check. Open a trusted standalone SCAD file. Pick a surface and send a message. The active source, parameter snapshot, point coordinates and message go to Codex. Project history is local under %LOCALAPPDATA%/CADAVER/Lab/projects, keyed by file path. Reopen the same file and select a version. The original remains on disk. Use Code to copy a generated version. A separate Codex profile is stored under %LOCALAPPDATA%/CADAVER/Lab/codex. Uninstalling Lab leaves this data intact.
+
+The two layout options are Split and Compact. Project hides or shows the conversation. The prototype uses an independent thread per source path, not existing ChatGPT conversations. Review dimensions before export. CADAVER LABS does not auto-update or start print jobs.
+
+## Capture
+Use Capture on a trusted private network. Scan the temporary QR code with your phone. The PC must accept incoming connections on its private IPv4 interface. This is plain HTTP. Keep the link private. Stop ends uploads. Hide keeps the link active for up to ten minutes or 24 uploads. Reopen Capture after expiry. Phone images are converted to JPEG up to 2048 px. Keep originals on the phone. Enter actual dimensions in mm, then drag. Photos and annotations stay in the local project. Click a thumbnail to edit a copy. Check up to six photos to include them with the next Send to Codex. Remains lists previous revisions.
+For source builds copy qrcode-generator@1.4.4 qrcode.js to ui/qr.js as in the Windows workflow.
+
+## Video evidence
+Record or choose 0.5–60 seconds (up to 120 MB) in Capture. Keep the tool steady and say measurements in Swedish. The phone must support decoding the clip's audio and video. It sends mono PCM and up to 30 time-stamped frames over the same private LAN connection. Keep the original on your phone. The PC stores these locally with the project. Open the video entry to transcribe locally with whisper.cpp and the multilingual small Q5_1 model. Verify all numbers and select frames before requesting a Codex draft. That action shares the reviewed text and selected images. Add the edited draft to the message, then Send to request a model change. No automatic dimensions from images. Source builds require the speech bundle prepared by windows.yml.
+
+
+## Source and builds
+
+This independent repository retains the history of [lab/project-chat](https://github.com/Kranium6000/CADAVER/tree/lab/project-chat). The Windows workflow builds on pushes to main or manual dispatch. It tests the UI, builds Rust, packages dependencies and checks a silent installation. Use the workflow as the build recipe.
 
 ## Model conventions
 
 Put one literal assignment per line at column 1 before modules. Supported values are JSON numbers, booleans and strings. Use OpenSCAD Customizer groups, numeric ranges and comma lists as in Tray.scad. Expressions, vectors and included definitions stay in OpenSCAD. Hidden parameter part with a trailing // cadaver-parts: Tray, Lid selects separate exports. Implement All and individual names. Hidden draft = false; // cadaver-draft opts into fast preview.
-
-## Build
-
-Run Windows installer under Actions, or follow its PowerShell steps with Rust and NSIS installed. The app binds only to loopback with a per-session token. No model upload. The installer bundles unmodified OpenSCAD, COPYING, the WebView2 SDK runtime bindings, and Three.js under MIT. This development build is unsigned.
-
-Render feedback estimates geometry time from previous runs for the current model and part, using the other quality setting until the requested one has a timing sample. With no sample it shows elapsed time. Transfer percentages measure received bytes. During slider drags, red ASCII animates on visible preview surfaces closer than the last full mesh. It stops on release. Tiny or isolated changes may be filtered out. It is an approximate visual cue. Disable it in Tools. Reduced motion, wireframe, transparency, sections and Diff suppress it.
-
-Windows dialogs use the short identifier in the window title to locate the owning browser window. Keep CADAVER active while opening a file. The identifier is separate from the session token.
-
-Preview cache holds up to 24 meshes or 64 MiB per open document. Open or Apply clears it. Models using includes, external geometry or rands bypass it. Export always runs OpenSCAD again. Status time covers the individual preview job through mesh setup, excluding queue delay.
 
 ## Editing and inspection
 
@@ -29,14 +35,6 @@ Preview cache holds up to 24 meshes or 64 MiB per open document. Open or Apply c
 - Tools includes finishes, point distance with axis components, and a print check. Solid volume assumes a closed, consistently oriented mesh. Overhang area is an estimate based on face normals. This does not predict support, infill, filament consumption or successful printing.
 - When the open SCAD file changes on disk, including in a locally synced Dropbox folder, use Reload to accept it. Only the main file is monitored. Save variants before reloading. Source edits remain in memory only.
 - Browser regression test on Linux: cargo build, then python tests/smoke.py with OpenSCAD on PATH, Playwright and Chromium installed. CHROMIUM may point to a local Chromium executable.
-
-## Updates
-
-Windows WebView2 builds check the public Kranium6000/CADAVER GitHub releases at startup. Updates in the toolbar opens settings, version notes and a manual check. Automatic download and experimental releases are off by default. Supported experimental tags use -alpha.N, -beta.N or -rc.N. The Edge fallback needs manual updates. GitHub receives the release request, no model data. The installer remains unsigned. Both checksums come from the same GitHub repository.
-
-Update & Restart uses the default per-user installation. Close other copies first. A local session file stores the current model path, code, parameter values, selected parts, camera and pinned reference for restart. Save important work as a variant and keep your source file available. Undo history is session-only. An interrupted update can leave a resume file in the application folder. Settings are in %LOCALAPPDATA%/CADAVER.
-
-The Windows OpenSCAD snapshot is built from openscad/openscad at bd45a510d17b4e9ea9598e0217e0420011f81b2a. See OpenSCAD-COPYING.txt and the matching source archive on Releases.
 
 ## Adaptive previews
 
@@ -60,7 +58,7 @@ For optional adaptive detail, follow Tray.scad. Under Hidden, add `draft_segment
 
 ## Effects
 
-- Tools → Effects adds independent controls for fragment and dust counts, smoke density and size, turbulence, drag, lifetime, impact, springs and hair density.
+- Tools → Effects adds independent controls for fragment and dust counts, smoke density and size, turbulence, drag, lifetime, impact, springs and filament frizz density.
 - Test Impact and Loop Preview reuse the displayed mesh at 100%, 50% or 25% speed. Preview simulates a height change. Reset Defaults restores the effect controls.
 - Nearby smoke shares a flow and noise field. Overlapping translucent layers soften the individual puffs.
 - Settings are stored per user in %LOCALAPPDATA%/CADAVER/effects.json on Windows. The loop stays off at startup.

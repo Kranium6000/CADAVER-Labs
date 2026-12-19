@@ -32,7 +32,7 @@ impl ServerProcess {
             }
         });
         let mut s=Self{child,rx,until:Instant::now()+Duration::from_secs(240)};
-        s.call(1,"initialize",json!({"clientInfo":{"name":"cadaver_lab","title":"CADAVER Lab","version":"0.1.0"}}))?;
+        s.call(1,"initialize",json!({"clientInfo":{"name":"cadaver_lab","title":"CADAVER LABS","version":"0.1.0"}}))?;
         s.send(json!({"method":"initialized"}))?;
         Ok(s)
     }

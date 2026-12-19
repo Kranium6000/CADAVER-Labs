@@ -1,0 +1,103 @@
+name: CADAVER Labs
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - shell: pwsh
+        run: |
+          npm install --ignore-scripts --no-save three@0.160.1 playwright-core@1.52.0 qrcode-generator@1.4.4
+          Copy-Item node_modules/qrcode-generator/qrcode.js ui/qr.js
+          Copy-Item node_modules/three/build/three.min.js ui/
+          Copy-Item node_modules/three/LICENSE Three-LICENSE.txt
+          Invoke-WebRequest https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/1.0.2903.40/microsoft.web.webview2.1.0.2903.40.nupkg -OutFile web.zip
+          if ((Get-FileHash web.zip).Hash -ne 'ef128016dd1e51c59178c827ed5b8aa3322c57afa8675d930f8109505542ad74') { throw 'WebView2 checksum mismatch' }
+          Expand-Archive web.zip web
+          Copy-Item web/lib/net462/Microsoft.Web.WebView2.Core.dll .
+          Copy-Item web/lib/net462/Microsoft.Web.WebView2.WinForms.dll .
+          Copy-Item web/build/native/x64/WebView2Loader.dll .
+          Copy-Item web/LICENSE.txt WebView2-LICENSE.txt
+          $csc = "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          & $csc /target:winexe /platform:x64 /out:Restart.exe /r:System.Windows.Forms.dll ".\src\Restart.cs"
+          if ($LASTEXITCODE) { exit 1 }
+          & $csc /out:UpdateTest.exe /r:System.Net.Http.dll /r:System.Web.Extensions.dll /r:System.Windows.Forms.dll /r:Microsoft.Web.WebView2.Core.dll ".\src\Updates.cs" ".\tests\UpdateTest.cs"
+          if ($LASTEXITCODE) { exit 1 }
+          .\UpdateTest.exe
+          if ($LASTEXITCODE) { exit 1 }
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /target:winexe /platform:x64 /out:Window.exe /win32icon:CADAVER.ico /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:Microsoft.Web.WebView2.Core.dll /r:Microsoft.Web.WebView2.WinForms.dll /r:System.Net.Http.dll /r:System.Web.Extensions.dll ".\src\Window.cs" ".\src\Updates.cs"
+          if ($LASTEXITCODE) { exit 1 }
+          Invoke-WebRequest https://files.openscad.org/snapshots/OpenSCAD-2026.12.14-x86-64.zip -OutFile scad.zip
+          if ((Get-FileHash scad.zip).Hash -ne 'bb9f8a226025fe07044bef589f46daedc9416f756f602d642bb1ed3f5cfa200f') { throw 'Checksum mismatch' }
+          Expand-Archive scad.zip .
+          & .\OpenSCAD-2026.12.14-x86-64\openscad.com --backend Manifold --export-format binstl -o smoke.stl Tray.scad
+          if ($LASTEXITCODE -or !(Test-Path smoke.stl)) { throw 'OpenSCAD smoke test failed' }
+          node --check ui/app.js
+          if ($LASTEXITCODE) { exit 1 }
+          & .\OpenSCAD-2026.12.14-x86-64/openscad.com --backend Manifold --export-format binstl -D height=50 -o raised.stl Tray.scad
+          if ($LASTEXITCODE) { exit 1 }
+          node tests/mass.cjs
+          if ($LASTEXITCODE) { exit 1 }
+          node tests/frizz.cjs
+          if ($LASTEXITCODE) { exit 1 }
+          node tests/lab.cjs
+          if ($LASTEXITCODE) { exit 1 }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Layouts
+          path: |
+            Split.png
+            Compact.png
+            Capture.png
+            Frizz.png
+      - shell: pwsh
+        run: |
+          cargo test --locked
+          if ($LASTEXITCODE) { exit 1 }
+          $ErrorActionPreference='Stop'
+          New-Item -ItemType Directory speech
+          curl.exe -fLsS --retry 3 https://github.com/ggml-org/whisper.cpp/releases/download/v1.8.2/whisper-bin-x64.zip -o whisper.zip
+          if ($LASTEXITCODE) { exit 1 }
+          Expand-Archive whisper.zip whisper
+          $cli = Get-ChildItem whisper -Recurse -Filter whisper-cli.exe | Select-Object -First 1
+          if (!$cli) { throw 'Missing whisper-cli' }
+          Copy-Item $cli.FullName speech
+          Copy-Item "$($cli.DirectoryName)/*.dll" speech
+          curl.exe -fLsS --retry 3 https://huggingface.co/ggerganov/whisper.cpp/resolve/c521a4b02f422512d734391fdf08bb08c0862f68/ggml-small-q5_1.bin -o speech/model.bin
+          if ((Get-FileHash speech/model.bin).Hash -ne 'ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb') {throw 'Model checksum'}
+          Invoke-WebRequest https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.8.2/LICENSE -OutFile speech/WhisperCpp-LICENSE.txt
+          Invoke-WebRequest https://raw.githubusercontent.com/openai/whisper/main/LICENSE -OutFile speech/Whisper-LICENSE.txt
+          Invoke-WebRequest https://raw.githubusercontent.com/ggml-org/whisper.cpp/v1.8.2/samples/jfk.wav -OutFile sample.wav
+          cargo build --locked --release
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item target/release/cadaver.exe .
+          npm install --prefix runtime --no-save --ignore-scripts @openai/codex@latest
+          $codex = Get-ChildItem runtime -Recurse -Filter codex.exe | Select-Object -First 1
+          if (!$codex) {throw 'No native Codex package'}
+          Copy-Item $codex.FullName .
+          ./codex.exe --version
+          Invoke-WebRequest https://raw.githubusercontent.com/openai/codex/main/LICENSE -OutFile Codex-LICENSE.txt
+          & 'C:/Program Files (x86)/NSIS/makensis.exe' setup.nsi
+          if ($LASTEXITCODE) { exit 1 }
+          $p=Start-Process ./CADAVER-Labs-Setup.exe -ArgumentList '/S' -Wait -PassThru
+          if ($p.ExitCode) {throw 'Setup failed'}
+          $exe="$env:LOCALAPPDATA/Programs/CADAVER-Lab/cadaver.exe"
+          & "$env:LOCALAPPDATA/Programs/CADAVER-Lab/speech/whisper-cli.exe" -m "$env:LOCALAPPDATA/Programs/CADAVER-Lab/speech/model.bin" -l en -oj -ml 54 -sow -of speech-test -f sample.wav
+          if ($LASTEXITCODE -or !((Get-Content speech-test.json -Raw | ConvertFrom-Json).transcription.text -join ' ' -match 'country')) {throw 'Local speech check failed'}
+          foreach ($case in @('--self-test','--lab-test')){
+            $p=Start-Process $exe -ArgumentList $case -PassThru
+            if (!$p.WaitForExit(60000) -or $p.ExitCode) {throw "Failed $case"}
+          }
+          (Get-FileHash CADAVER-Labs-Setup.exe).Hash | Set-Content checksum.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CADAVER-Labs-Windows
+          path: |
+            CADAVER-Labs-Setup.exe
+            checksum.txt
