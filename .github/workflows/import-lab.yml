@@ -1,0 +1,29 @@
+name: Import verified CADAVER Lab history
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/import-lab.yml']
+permissions:
+  contents: write
+jobs:
+  import:
+    if: github.repository == 'Kranium6000/CADAVER-Labs' && github.event.before == '41740845483cab7bd42e00909f98c5c7c03da987'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: |
+          set -euo pipefail
+          src=9342b3003d5a7cd663b707943b432d97f9e6c0ae
+          git fetch --no-tags https://github.com/Kranium6000/CADAVER.git refs/heads/lab/project-chat
+          test "$(git rev-parse FETCH_HEAD)" = "$src"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git read-tree "$src"
+          git restore --source=HEAD --staged -- .github/workflows
+          git diff --cached --exit-code HEAD -- .github/workflows
+          git diff --cached --exit-code "$src" -- . ':(exclude).github/workflows'
+          merge=$(git commit-tree "$(git write-tree)" -p HEAD -p "$src" -m 'Import CADAVER Lab source and complete branch ancestry')
+          git merge-base --is-ancestor "$src" "$merge"
+          git push origin "$merge:refs/heads/main"
