@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>CADAVER</title
+  ><link rel="icon" href="/favicon.ico" />
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #131415;
+      color: #fff0d6;
+      font:
+        14px "Segoe UI",
+        sans-serif;
+      display: grid;
+      grid-template-rows: 80px 1fr 36px;
+      height: 100vh;
+      overflow: hidden;
+      color-scheme: dark;
+      --hot: #ff352d;
+    }
+    header,
+    footer,
+    .row,
+    nav {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+    header,
+    footer {
+      padding: 0 18px;
+      background: #19191a;
+    }
+    header {
+      border-bottom: 1px solid #383838;
+    }
+    footer {
+      border-top: 1px solid #383838;
+      color: #cec8c2;
+      font-size: 12px;
+    }
+    header {padding-left:0}
+    .portrait {
+      width:94px;height:79px;flex-shrink:0;
+      overflow:hidden;background:#050505;
+      mask-image:linear-gradient(to right,#000 79%,transparent);
+    }
+    .portrait img {width:94px;height:94px;transform:translate(-5px,-9px)}
+    .wordmark {width:166px;flex:none;margin:0 16px 0 1px;color:#fff0d6}
+    @media (max-width:950px) {
+      .wordmark {width:132px;margin-right:4px}
+    }
+    button,
+    select,
+    input {
+      font: inherit;
+      background: #262628;
+      color: inherit;
+      border: 1px solid #424243;
+      border-radius: 6px;
+      padding: 7px;
+      min-width: 0;
+    }
+    button {
+      cursor: pointer;
+      padding: 8px 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    button:hover,
+    select:hover {
+      border-color: #ff655c;
+      background: #3b302d;
+    }
+    button:disabled {
+      opacity: 0.5;
+    }
+    #export {
+      background: var(--hot);
+      color: black;
+      border: none;
+      padding: 11px 20px;
+      margin-left: auto;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 1fr clamp(305px, 26vw, 410px);
+      min-height: 0;
+    }
+    #view {
+      position: relative;
+      min-width: 0;
+      overflow: hidden;
+      background: radial-gradient(ellipse at 45% 45%, #414244, #202124 80%);
+    }
+    canvas {
+      display: block;
+      touch-action: none;
+    }
+    nav {
+      position: absolute;
+      left: 15px;
+      top: 15px;
+      flex-wrap: wrap;
+      right: 100px;
+      pointer-events: none;
+    }
+    nav > * {
+      pointer-events: auto;
+    }
+    aside {
+      background: #1b1b1d;
+      border-left: 1px solid #393939;
+      overflow: auto;
+      padding: 20px;
+    }
+    h2 {
+      font-size: 21px;
+      margin: 0 0 15px;
+    }
+    h3,
+    summary {
+      font-size: 15px;
+      margin: 20px 0 12px;
+      border-top: 1px solid #393939;
+      padding-top: 16px;
+    }
+    summary {
+      cursor: pointer;
+    }
+    .row {
+      margin-bottom: 10px;
+    }
+    .grow {
+      flex: 1;
+      min-width: 0;
+    }
+    .field {
+      margin: 14px 0;
+    }
+    .field label {
+      display: block;
+      margin-bottom: 6px;
+      color: #ddd9d4;
+    }
+    input[type="range"],
+    input[type="checkbox"] {
+      accent-color: var(--hot);
+      padding: 0;
+      cursor: pointer;
+    }
+    input[type="number"] {
+      width: 82px;
+    }
+    input[type="checkbox"] {
+      height: 18px;
+      width: 18px;
+    }
+    #tools,
+    #source {
+      position: absolute;
+      top: 66px;
+      left: 14px;
+      max-height: 80%;
+      background: #19191bf7;
+      border: 1px solid #464646;
+      padding: 14px;
+      border-radius: 10px;
+      overflow: auto;
+      box-shadow: 0 10px 24px #0005;
+    }
+    #tools {
+      width: 242px;
+    }
+    #tools:has(#fxPanel[open]) {width:min(360px,95%)}
+    #fxPanel summary {margin:8px 0;color:#ffe9d4}
+    #fxPanel button,#fxRate {padding:6px 9px;font-size:13px}
+    #fxPlay {background:#d53326;color:white}
+    #fxRanges label {display:grid;grid-template-columns:110px 1fr 48px;align-items:center;gap:6px;height:29px;font-size:13px}
+    #fxRanges input {width:100%;min-width:0;margin:0}
+    #fxRanges output {text-align:right;color:#ffd9c8;font-variant-numeric:tabular-nums}
+    #fxPanel .row {font-size:13px;gap:6px;margin:6px 0;flex-wrap:wrap}
+    #fxPanel .fxFlags {display:grid;grid-template-columns:1fr 1fr;gap:5px;font-size:13px}
+    #source {
+      width: min(580px, 95%);
+      height: 78%;
+    }
+    textarea {
+      width: 100%;
+      height: calc(100% - 60px);
+      background: #121213;
+      color: #fff0d6;
+      padding: 10px;
+      white-space: pre;
+      font:
+        13px/1.5 Consolas,
+        monospace;
+    }
+    #msg {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      cursor: pointer;
+    }
+    #dims {
+      white-space: nowrap;
+    }
+    small {
+      color: #aaa;
+    }
+    #hint {
+      position: absolute;
+      bottom: 15px;
+      left: 18px;
+      color: #ddd;
+      font-size: 12px;
+      pointer-events: none;
+    }
+    #cube {
+      position: absolute;
+      top: 8px;
+      right: 10px;
+      cursor: pointer;
+    }
+    svg {
+      vertical-align: middle;
+      margin-right: 5px;
+    }
+    #parts label {
+      display: inline-flex;
+      align-items: center;
+      margin-right: 8px;
+    }
+    #params input.changed {
+      border-color: var(--hot);
+    }
+    @media (max-width: 850px) {
+      .wordmark,
+      #hint {
+        display: none;
+      }
+      header {
+        padding: 0 6px 0 0;
+        gap: 4px;
+      }
+      button {
+        padding: 7px;
+      }
+    }
+
+    #progress:not([hidden]) {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      position: absolute;
+      bottom: 48px;
+      left: 50%;
+      transform: translateX(-50%);
+      pointer-events: none;
+      background: #151415f5;
+      border: 1px solid #554541;
+      border-radius: 8px;
+      box-shadow: 0 6px 20px #0005;
+      padding: 11px 16px;
+      max-width: 90%;
+      overflow: hidden;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+    #change {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-weight: 600;
+    }
+    #phase {
+      font-size: 12px;
+      color: #e3d3c7;
+    }
+    #progress:before {
+      content: "";
+      flex: none;
+      width: 13px;
+      height: 13px;
+      border: 2px solid #67342a;
+      border-top-color: var(--hot);
+      border-radius: 50%;
+      animation: turn 0.7s linear infinite;
+    }
+    #progress[data-state="Updated"]:before,
+    #progress[data-state="Preview"]:before,
+    #progress[data-state="Failed"]:before {
+      content: "✓";
+      animation: none;
+      border: none;
+      color: #fff0d6;
+      line-height: 13px;
+    }
+    #progress[data-state="Failed"]:before {
+      content: "!";
+      color: var(--hot);
+    }
+    #progress[data-state="Updated"] {
+      border-color: var(--hot);
+    }
+    @keyframes turn {
+      to {
+        transform: rotate(360deg);
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #progress:before {
+        animation: none;
+      }
+    }
+  #history {gap:5px;flex-wrap:wrap}
+    #history button {padding:6px 9px;font-size:13px}
+    #changes {white-space:pre-wrap;overflow-wrap:anywhere;color:#f5bc96;font-size:13px}
+    #legend, #reload {color:#ffd3ad;margin-bottom:12px}
+    #analysis {line-height:1.55;white-space:pre-line}
+    input[type=range] {touch-action:none}
+  #updatePanel {color:#fff0d6;background:#1b1b1d;border:1px solid #554441;border-radius:12px;padding:24px;width:min(470px,90vw)}
+    #updatePanel::backdrop {background:#080809ad}
+    #updatePanel label {display:block;margin:12px 0}
+    #notes {white-space:pre-wrap;overflow-wrap:anywhere;max-height:28vh;overflow:auto}
+    #updateStatus {color:#f5bc96}
+    #install,#updates.available {border-color:var(--hot);color:#ffc7b6}
+    #dismissUpdate {float:right}
+    [hidden] {display:none!important}
+main {grid-template-columns: minmax(295px,23vw) 1fr minmax(278px,22vw)}
+#chat {min-width:0;display:flex;flex-direction:column;gap:12px;padding:18px;background:#1a1a1c;border-right:1px solid #393939;overflow:auto;z-index:4}
+#chat h2 {margin:0;overflow-wrap:anywhere}
+#chat button{font-size:13px;padding:7px 10px}
+#chat .labTop{display:flex;align-items:center;justify-content:space-between;gap:6px}
+#chat .labTop span{font: bold 11px monospace;letter-spacing:1.6px;color:#ff7063}
+#connection,#chat small {font-size:12px;color:#bcb6af;line-height:1.45}
+#revisions {display:flex;gap:6px;overflow:auto;flex-shrink:0;padding-bottom:4px}
+#revisions button{white-space:nowrap}
+#revisions .selected,#pickPoint.active {border-color:#ff5043;background:#39211f}
+#messages {flex:1;min-height:110px;overflow:auto;line-height:1.55;border-top:1px solid #38383c;overflow-wrap:anywhere;white-space:pre-wrap}
+#messages b {display:block;font: bold 11px monospace;letter-spacing:1px;margin:18px 0 6px;color:#f28271}
+#messages p {margin:0 0 14px}
+#messages .human{background:#28282c;border-radius:8px;padding:10px 12px}
+#composer{padding:10px;background:#232326;border:1px solid #49484b;border-radius:10px}
+#composer textarea{background:transparent;display:block;width:100%;height:78px;font:14px/1.5 "Segoe UI",sans-serif;border:none;resize:vertical;padding:10px 1px}
+#composer small{display:block;margin:4px 0 10px}
+#submitTurn {background:#fc4034;color:#150a09;font-weight:700}
+#mark{position:absolute;background:#fd4033;border:2px solid #fff3da;border-radius:50%;padding:3px 7px;transform:translate(-50%,-50%);pointer-events:none;z-index:2;color:#fff;font-weight:bold}
+body.compact main{grid-template-columns:1fr minmax(320px,26vw)}
+body.compact #chat{grid-column:2;grid-row:1;border-left:1px solid #393939}
+body.compact #view{grid-column:1;grid-row:1}
+body.compact aside{display:none}
+body.noChat main{grid-template-columns:1fr minmax(292px,24vw)}
+body.noChat #chat{display:none}
+body.noChat aside{display:block}
+@media(max-width:1100px){body:not(.noChat) main{grid-template-columns:1fr 310px}body:not(.noChat) aside{display:none}#chat{grid-column:2;grid-row:1}#view{grid-column:1;grid-row:1}#layout{display:none}}
+  </style>
+  <body class="compact">
+  <header>
+    <div class="portrait"><img src="/portrait.png" alt="" /></div>
+    <svg class="wordmark" viewBox="0 0 166 26" role="img" aria-label="CADAVER" fill="currentColor" fill-rule="evenodd">
+      <g fill="var(--hot)">
+        <path d="M20 0H5L0 5V21L5 26H20V20H7V6H20Z"/>
+        <path id="letter-a" transform="translate(22)" d="M0 26L7 0H17L24 26H17L16 21H8L7 26ZM9 15H15L12 5Z"/>
+        <path d="M49 0H65L70 5V21L65 26H49ZM56 6V20H63V6Z"/>
+      </g>
+      <path d="M73 26L80 0H90L97 26H90L89 21H81L80 26ZM82 15H88L85 5Z"/>
+      <path d="M92 0H99L104 20L109 0H116L109 26H99Z"/>
+      <path d="M119 0H138V6H126V10H137V16H126V20H138V26H119Z"/>
+      <path d="M142 0H159L163 4V14L159 17L166 26H157L151 18H149V26H142ZM149 6V12H156V6Z"/>
+    </svg
+    ><button id="open" data-icon="M2 18V5h7l3 3h10v10z M2 11h20">Open</button
+    ><button id="tool" data-icon="M3 6h18M3 12h18M3 18h18M8 3v6M16 9v6M9 15v6">
+      Tools</button
+    ><button id="edit" data-icon="M7 6l-6 6 6 6M17 6l6 6-6 6M14 3l-4 18">
+      Code</button
+    ><button id="chatToggle">Project</button><button id="updates" hidden>Updates</button
+    ><button id="export" data-icon="M12 2v13m-5-5 5 5 5-5M3 15v6h18v-6">
+      Export STL
+    </button>
+  </header>
+  <dialog id="updatePanel">
+    <button id="dismissUpdate">Close</button>
+    <h2 id="updateVersion">CADAVER</h2>
+    <label><input id="automatic" type="checkbox" checked /> Check at startup</label>
+    <label><input id="download" type="checkbox" /> Download automatically</label>
+    <label><input id="experimental" type="checkbox" /> Include experimental releases</label>
+    <button id="check">Check now</button>
+    <p id="updateStatus" role="status"></p><p id="notes"></p>
+    <button id="install" hidden>Update &amp; Restart</button>
+  </dialog>
+  <main><section id="chat">
+  <div class="labTop"><span>CADAVER &nbsp; / &nbsp; LAB</span><button id="layout">Split</button></div>
+  <h2 id="projectName">Project</h2>
+  <div class="labTop"><button id="login">Sign in with ChatGPT</button><button id="verify">Check</button></div>
+  <div id="connection">Local project</div>
+  <div class="labTop"><span>Remains</span></div><div id="revisions"></div>
+  <div id="messages"></div>
+  <div class="labTop"><span>Evidence</span><button id="pair">Capture</button></div>
+  <div id="photos" style="display:flex;gap:8px;overflow:auto;flex:none"></div>
+  <div id="composer">
+    <button id="pickPoint">＋ Pick a point</button>
+    <textarea id="promptText" placeholder="What should change?" maxlength="5000"></textarea>
+    <small>Send shares this message, SCAD source, parameters and selected point and checked photos with Codex.</small>
+    <div class="labTop"><button id="demoRun">Try offline</button><button id="submitTurn">Send ↗</button></div>
+  </div>
+</section>
+
+    <div id="view"><div id="mark" hidden>1</div>
+      <canvas id="scene"></canvas><canvas id="changeInk" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:0"></canvas
+      ><canvas id="cube" title="Click a face to align"></canvas>
+      <nav>
+        <button id="fit">Fit</button><button id="iso">3D</button
+        ><button id="projection">Perspective</button>
+      </nav>
+      <div id="tools" hidden>
+        <div class="row">
+          <input id="grid" type="checkbox" checked /> Grid · 10 / 50 mm
+        </div>
+        <details id="fxPanel"><summary>Effects</summary>
+          <div class="row"><button id="fxPlay">Test Impact</button>
+            <label><input id="fxLoop" type="checkbox" /> Loop Preview</label>
+            <select id="fxRate" aria-label="Preview speed" title="Preview speed"><option value="1">100%</option><option value="0.5">50%</option><option value="0.25">25%</option></select>
+          </div>
+          <div id="fxRanges"></div>
+          <div class="fxFlags">
+        <label ><input id="ascii" type="checkbox" checked /> ASCII marks</label>
+        <label ><input id="flex" type="checkbox" checked /> Flex on release</label>
+        <label ><input id="chips" type="checkbox" checked /> Fragments</label>
+        <label ><input id="dust" type="checkbox" checked /> Impact dust</label>
+        <label ><input id="hair" type="checkbox" checked /> Filament frizz</label>
+          </div>
+          <div class="row"><button id="fxReset">Reset Defaults</button></div>
+        </details>
+        <div class="row"><input id="wire" type="checkbox" /> Wireframe</div>
+        <div class="row"><input id="ghost" type="checkbox" /> Transparent</div>
+        <div class="row">
+          <input id="over" type="checkbox" /> Overhangs &gt; 45°
+        </div>
+        <div class="row">
+          Section
+          <select id="axis">
+            <option>Off</option>
+            <option>X</option>
+            <option>Y</option>
+            <option>Z</option>
+          </select>
+        </div>
+        <input type="range" id="slice" value="50" />
+        <div class="row">
+          Color <input type="color" id="color" value="#ebd9c2" />
+        </div>
+        <div class="row">
+          Light
+          <input
+            type="range"
+            id="light"
+            min="0"
+            max="6"
+            step=".1"
+            value="2.1"
+          />
+        </div>
+        <div class="row">Finish <select id="finish"><option>Matte</option><option>Satin</option><option>Metal</option></select></div>
+        <button id="measure">Measure two points</button>
+        <p id="distance"></p>
+        <details><summary>Print check</summary><div id="analysis"></div></details>
+      </div>
+      <div id="source" hidden>
+        <div class="row">
+          <button id="apply">Apply to preview</button
+          ><small>Original file stays untouched</small>
+        </div>
+        <textarea spellcheck="false" id="code"></textarea>
+      </div>
+      <div id="progress" role="status" hidden>
+        <span id="change"></span><span id="phase"></span>
+      </div>
+      <div id="hint">
+        Left drag · Orbit &nbsp; / &nbsp; Right drag · Pan &nbsp; / &nbsp; Wheel
+        · Zoom
+      </div>
+    </div>
+    <aside>
+      <h2>Parameters</h2>
+      <small style="display:block;margin:-6px 0 12px;color:#b8aca3">Shift + drag for fine adjustment</small>
+      <button id="reload" hidden>File changed · Reload</button>
+      <div class="row" id="history">
+        <button id="undo" disabled title="Undo · Ctrl Z">Undo</button>
+        <button id="redo" disabled title="Redo · Ctrl Y">Redo</button>
+        <button id="pin" title="Pin current parameters as reference">Pin A</button>
+        <button id="swap" disabled title="Swap current and reference">A/B</button>
+        <button id="diff" disabled>Diff</button>
+      </div>
+      <div id="legend" hidden>Green added · Red removed</div>
+      <div id="changes"></div>
+      <div class="row">
+        <select class="grow" id="variant"></select
+        ><button id="save">Save variant</button>
+      </div>
+      <div id="parts"></div>
+      <div id="params"></div>
+    </aside>
+  </main>
+  <footer>
+    <span id="msg" class="grow">Starting…</span
+    ><button hidden id="slicer">Open in Anycubic Slicer Next</button
+    ><span id="dims"></span>
+  </footer>
+  <script src="three.js"></script>
+  <dialog id="videoReview" style="background:#19191b;color:ivory;width:min(820px,94vw);border:1px solid #474747;border-radius:12px;padding:20px">
+<style>
+#videoReview textarea{width:100%;background:#27272a;color:ivory;padding:10px;font:14px/1.45 Segoe UI,sans-serif;resize:vertical;min-height:110px}
+#videoFrames{display:flex;gap:8px;overflow-x:auto;margin:12px 0}
+#videoFrames button{display:block;flex:none;padding:4px}
+#videoFrames img{display:block;width:94px;height:68px;object-fit:contain}
+#videoFrames [aria-pressed=true]{border:2px solid #ff6656}
+#videoReview p{font-size:13px;color:#d1c7bb}
+</style>
+<button id="exitVideo" style="float:right">Close</button><h2>Evidence / Video</h2>
+<img id="videoStill" style="width:100%;height:25vh;object-fit:contain;background:#111">
+<div id="videoFrames"></div>
+<p>Click frames to include or exclude them. Check the spoken measurements below. Click a timestamp to preview the closest frame.</p>
+<textarea id="speechText" placeholder="Swedish transcript · edit uncertain measurements here"></textarea>
+<p id="speechStatus" role="status"></p>
+<button id="speechRetry">Transcribe locally</button> <button id="draftBrief">Send transcript + frames to Codex</button>
+<p>Review the instructions before adding them to the project message. Audio stays on this PC.</p>
+<textarea id="briefText" placeholder="Editable instructions"></textarea>
+<button id="useBrief">Add to message</button>
+</dialog>
+<dialog id="pairBox" style="background:#19191b;color:ivory;width:335px;border:1px solid #555;border-radius:12px">
+  <h2>Capture</h2><div id="qr"></div><p>Scan on the same trusted Wi-Fi. Local HTTP is unencrypted. Anyone with this link can upload for 10 minutes or 24 uploads.</p>
+  <button id="stopPair">Stop</button> <button id="hidePair">Hide</button></dialog>
+  <dialog id="editBox" style="background:#19191b;border:0"><button id="closeEdit">Close</button><br><iframe id="editorPhoto" style="width:60vw;height:78vh;border:0"></iframe></dialog>
+  <script src="qr.js"></script>
+  <script src="app.js"></script>
+</html>
