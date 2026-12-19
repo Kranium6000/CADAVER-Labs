@@ -1,6 +1,7 @@
 module.exports=async(browser,buffer)=>{
  const assert=require("node:assert/strict"),p=await browser.newPage({viewport:{width:390,height:844}}),sent=[];
  await p.route("http://127.0.0.1/**",r=>{
+  if(r.request().url().endsWith("/media.js"))return r.fulfill({path:"ui/media.js",contentType:"text/javascript"});
   if(r.request().method()==="GET")return r.fulfill({path:"ui/capture.html"});
   assert.equal(r.request().headers()["x-capture"],"test");
   sent.push(JSON.parse(r.request().postData()));return r.fulfill({status:201});
@@ -35,7 +36,25 @@ module.exports=async(browser,buffer)=>{
  await p.click("#uploadClip");
  await p.waitForFunction(()=>document.querySelector("#status").textContent.includes("Open the video")||document.querySelector("#status").textContent.includes("failed"),null,{timeout:20000});
  if(!packet)throw Error(await p.innerText("#status"));
- const end=packet.readUInt32LE()+4;
- assert.ok(JSON.parse(packet.subarray(4,end).toString()).length>=1);
- assert.ok(packet.length-end>16000);
+ const frames=()=>JSON.parse(packet.subarray(4,(packet.readUInt32LE()&0x7fffffff)+4).toString());
+ assert.ok(frames().length>=1);
+ packet=null;
+ await p.setInputFiles("#movie","long.mov");
+ await p.click("#uploadClip");
+ await p.waitForFunction(()=>document.querySelector("#status").textContent.includes("Open the video")||document.querySelector("#status").textContent.includes("failed"),null,{timeout:60000});
+ if(!packet)throw Error(await p.innerText("#status"));
+ assert.equal(frames().length,60);
+ assert.ok(frames().at(-1).time>73);
+ const encoded=packet.subarray(4+(packet.readUInt32LE()&0x7fffffff));
+ let pcm;
+ await p.route("http://127.0.0.1/lab-audio",r=>{
+  const data=r.request().postDataBuffer();
+  if(data.length===32)return r.fulfill({body:encoded});
+  pcm=data.subarray(32);return r.fulfill({status:200,body:""});
+ });
+ const js=require('fs').readFileSync("ui/app.js","utf8");
+ await p.addScriptTag({content:'const headers={};'+js.slice(js.indexOf('async function prepareAudio'),js.indexOf('let videoSession'))});
+ await p.evaluate(()=>prepareAudio("a".repeat(32),()=>true));
+ assert.ok(Math.abs(pcm.length-75000*32)<32000);
+ assert.ok(pcm.some(x=>x!==0));
 };

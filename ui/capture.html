@@ -15,7 +15,7 @@ small,p{font-size:13px;color:#c0b9b1}#send{background:#e94939;border:0;color:whi
 <section id="videos"><label>Record video<input hidden id="record" type="file" capture="environment" accept="video/*"></label><label>Choose video<input hidden id="movie" type="file" accept="video/*"></label></section>
 <div id="clipPanel" hidden>
 <video id="film" playsinline controls muted preload="auto" style="width:100%;max-height:34vh"></video>
-<p>Up to 60 s · 120 MB. Say dimensions in Swedish and hold the calipers in view. Only audio and sampled frames go to the PC over local HTTP.</p>
+<p>Up to 5 min · 2 GB. Say dimensions in Swedish and hold the calipers in view. Only audio and sampled frames go to the PC over local HTTP.</p>
 <button id="uploadClip" style="background:#bf3228;width:100%">Send video evidence to PC</button>
 </div>
 <p id="status">Add photos to Evidence on your PC. Only use trusted Wi-Fi.</p>
@@ -146,7 +146,7 @@ let movieFile;
 const film=el("film");
 for(const id of ["record","movie"])el(id).onchange=e=>{
  const file=e.target.files[0];if(!file)return;
- if(file.size>120000000)return say("Trim to 120 MB or less first.");
+ if(file.size>2000000000){el("clipPanel").hidden=true;return say("Trim to 2 GB or less first.");}
  if(movieFile)URL.revokeObjectURL(film.src);
  movieFile=file;film.src=URL.createObjectURL(file);film.load();
  el("clipPanel").hidden=false;say("Review the clip before sending.");
@@ -168,13 +168,29 @@ el("uploadClip").onclick=async()=>{
   film.pause();
   if(film.readyState<1)await waitMedia("loadedmetadata");
   const seconds=film.duration;
-  if(!(seconds>=.5&&seconds<=60))throw Error("Choose a clip between 0.5 and 60 seconds.");
-  say("Extracting audio…");
-  const ctx=new OfflineAudioContext(1,1,16000);
-  const audio=await ctx.decodeAudioData(await movieFile.arrayBuffer());
-  const samples=audio.getChannelData(0),pcm=new Int16Array(samples.length);
-  for(let i=0;i<samples.length;i++)pcm[i]=Math.round(32767*Math.max(-1,Math.min(1,samples[i])));
-  const frames=[],n=Math.min(30,Math.ceil(seconds)),canvas=document.createElement("canvas");
+  if(!(seconds>=.5&&seconds<=300))throw Error("Choose a clip between 0.5 seconds and 5 minutes.");
+  say("Reading the audio track…");
+  if(!window.Mediabunny){
+   await new Promise((ok,fail)=>{
+    const script=document.createElement("script");script.src="/media.js";
+    script.onload=ok;script.onerror=()=>fail(Error("Reconnect to Capture and retry."));
+    document.head.append(script);
+   });
+  }
+  const M=window.Mediabunny;
+  const input=new M.Input({formats:M.ALL_FORMATS,source:new M.BlobSource(movieFile)});
+  const target=new M.BufferTarget();
+  try{
+   const track=await input.getPrimaryAudioTrack();
+   if(!track)throw Error("No sound track. Record with the microphone on.");
+   const webm=movieFile.type.includes("webm")||/\.webm$/i.test(movieFile.name);
+   const output=new M.Output({format:webm?new M.WebMOutputFormat():new M.Mp4OutputFormat(),target});
+   const copy=await M.Conversion.init({input,output,video:{discard:true},tags:{}});
+   if(!copy.isValid)throw Error("Audio format not supported. Try AAC audio.");
+   await copy.execute();
+  }finally{input.dispose()}
+  if(!target.buffer?.byteLength||target.buffer.byteLength>24000000)throw Error("Audio too large. Try a shorter clip.");
+  const frames=[],n=Math.min(60,Math.ceil(seconds)),canvas=document.createElement("canvas");
   function jpeg(size){
    const ratio=Math.min(1,size/Math.max(film.videoWidth,film.videoHeight));
    canvas.width=Math.round(film.videoWidth*ratio);canvas.height=Math.round(film.videoHeight*ratio);
@@ -185,11 +201,11 @@ el("uploadClip").onclick=async()=>{
    say("Sampling frame "+(j+1)+" / "+n);
    const time=(j+.5)*seconds/n;
    const done=waitMedia("seeked");film.currentTime=time;await done;
-   frames.push({time:+time.toFixed(2),image:jpeg(896),thumb:jpeg(160)});
+   frames.push({time:+time.toFixed(2),image:jpeg(seconds>60?768:896),thumb:jpeg(160)});
   }
   const bytes=new TextEncoder().encode(JSON.stringify(frames));
-  const packet=new Blob([new Uint32Array([bytes.length]),bytes,pcm]);
-  if(packet.size>12000000)throw Error("Too much detail. Trim the clip and retry.");
+  const packet=new Blob([new Uint32Array([bytes.length+0x80000000]),bytes,target.buffer]);
+  if(packet.size>40000000)throw Error("Too much detail. Trim the clip and retry.");
   say("Sending audio and frames…");
   const res=await fetch("/clip",{method:"POST",headers:{"X-Capture":location.hash.slice(1)},body:packet});
   if(!res.ok)throw Error("Check the session and try again.");

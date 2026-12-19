@@ -13,7 +13,12 @@ jobs:
       - uses: actions/checkout@v4
       - shell: pwsh
         run: |
-          npm install --ignore-scripts --no-save three@0.160.1 playwright-core@1.52.0 qrcode-generator@1.4.4
+          npm install --ignore-scripts --no-save three@0.160.1 playwright-core@1.52.0 qrcode-generator@1.4.4 mediabunny@1.66.5 @ffmpeg-installer/win32-x64@4.1.0
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item node_modules/mediabunny/dist/bundles/mediabunny.cjs ui/media.js
+          Copy-Item node_modules/mediabunny/LICENSE* Media-LICENSE.txt
+          & ./node_modules/@ffmpeg-installer/win32-x64/ffmpeg.exe -loglevel error -f lavfi -i color=blue:s=320x240:r=2 -f lavfi -i sine=frequency=440:sample_rate=44100 -t 75 -c:v libx264 -pix_fmt yuv420p -c:a aac -ac 2 long.mov
+          if ($LASTEXITCODE) { exit 1 }
           Copy-Item node_modules/qrcode-generator/qrcode.js ui/qr.js
           Copy-Item node_modules/three/build/three.min.js ui/
           Copy-Item node_modules/three/LICENSE Three-LICENSE.txt

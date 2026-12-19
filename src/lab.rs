@@ -138,6 +138,9 @@ fn history(dir:&std::path::Path)->Result<Vec<Value>>{
     rows.sort_by_key(|r|r["index"].as_u64());
     Ok(rows)
 }
+pub fn audio(path:PathBuf,body:&[u8])->Result<Vec<u8>>{
+    capture::audio(&folder(&path)?,body)
+}
 pub fn run(path:PathBuf,route:&str,v:Value)->Result<Vec<u8>>{
     if route=="lab-login" {
         cli()?.arg("login").spawn()?;

@@ -2222,6 +2222,27 @@ window.addEventListener("message",async e=>{
   catch(err){msg(err.message);}
 });
 
+async function prepareAudio(id,live){
+ const transfer=async body=>{
+   const r=await fetch("/lab-audio",{method:"POST",headers,body});
+   if(!r.ok)throw Error(await r.text());
+   return r.arrayBuffer();
+ };
+ const audio=await transfer(id);
+ if(!audio.byteLength||!live())return;
+ const ctx=new OfflineAudioContext(1,1,16000);
+ const decoded=await ctx.decodeAudioData(audio).catch(()=>{throw Error("Windows could not decode this audio. Try an AAC clip or type the measurements below.")});
+ if(!live())return;
+ if(decoded.duration>301)throw Error("Audio exceeds 5 minutes.");
+ const samples=new Int16Array(decoded.length);
+ const channels=Array.from({length:decoded.numberOfChannels},(_,c)=>decoded.getChannelData(c));
+ for(let i=0;i<samples.length;i++){
+   let sample=0;
+   for(const c of channels)sample+=c[i];
+   samples[i]=Math.round(32767*Math.max(-1,Math.min(1,sample/channels.length)));
+ }
+ await transfer(new Blob([id,samples]));
+}
 let videoSession=0;
 async function reviewVideo(id,data){
  const epoch=++videoSession,dialog=$("videoReview"),status=$("speechStatus"),text=$("speechText"),brief=$("briefText");
@@ -2274,6 +2295,7 @@ async function reviewVideo(id,data){
   controls.forEach(c=>c.inert=true);
   status.textContent=local?"Transcribing Swedish locally…":"Drafting instructions in Codex…";
   try{
+   if(local){await prepareAudio(id,live);if(!live())return;}
    const result=local?await api("lab-speech",{id}):await api("lab-brief",{id,transcript:text.value,frames:[...selected].sort((a,b)=>a-b)});
    if(!live())return;
    if(local)text.value=result.text;else brief.value=result.note;

@@ -479,7 +479,8 @@ fn main() -> Result<()> {
                 if route.starts_with("lab-") {
                     let path=project.path.clone();
                     std::thread::spawn(move || {
-                        let (status,bytes)=match lab::run(path,&route,serde_json::from_slice(&buf).unwrap_or_default()){
+                        let result=if route=="lab-audio"{lab::audio(path,&buf)}else{lab::run(path,&route,serde_json::from_slice(&buf).unwrap_or_default())};
+                        let (status,bytes)=match result{
                             Ok(data)=>(200,data),
                             Err(e)=>(400,e.to_string().into_bytes())
                         };
