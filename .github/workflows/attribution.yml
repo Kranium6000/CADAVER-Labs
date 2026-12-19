@@ -1,0 +1,32 @@
+name: Check commit attribution
+on:
+  push:
+    paths: ['.github/workflows/attribution.yml']
+permissions:
+  contents: read
+jobs:
+  attribution:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python - <<'PY'
+          import json,subprocess
+          def run(*cmd):return subprocess.check_output(cmd,text=True).strip()
+          public=set(run('git','rev-list','9342b3003d5a7cd663b707943b432d97f9e6c0ae').splitlines())
+          seen=set()
+          for line in run('git','log','--all','--format=%H%x09%ae%x09%ce').splitlines():
+              sha,a,c=line.split('\t')
+              for role,email in [('author',a),('committer',c)]:
+                  if email.endswith(('@users.noreply.github.com','@github.com','@localhost','@example.com')):continue
+                  k=(email,sha in public,role)
+                  if k in seen:continue
+                  seen.add(k)
+                  rec=json.loads(run('gh','api','repos/Kranium6000/CADAVER-Labs/commits/'+sha))
+                  print('Attribution:',sha,role,'already public' if sha in public else 'Labs', (rec.get(role) or {}).get('login','unlinked'),'automation' if email.endswith(('@openai.com','@codex.local','@chatgpt.com')) else 'other')
+          PY
