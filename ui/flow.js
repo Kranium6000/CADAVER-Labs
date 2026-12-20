@@ -24,6 +24,7 @@ function stepState(){
  $("chatToggle").textContent=document.body.classList.contains("focus")?"Show panel":"Hide panel";
 }
 function briefState(){
+ $("briefProject").dataset.saved=String(!welcome);
  $("briefProject").textContent=welcome?"New project":project.name;
  $("briefHint").classList.remove("warn");
  $("briefHint").textContent=welcome?"Choose where to save your project next. The filename becomes the project name.":"Your brief and notes are stored locally for this file.";

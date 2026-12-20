@@ -46,7 +46,7 @@ mod dialog;
 #[cfg(windows)]
 use dialog::pick;
 #[cfg(not(windows))]
-fn pick(_: &str, _: &str, _: &str) -> Result<PathBuf> {
+fn pick(_: &str, _: &str, _: &str, _: bool) -> Result<PathBuf> {
     Err("File picker requires Windows".into())
 }
 // A cancellation can arrive before its preview is dequeued. Keep only recent
@@ -134,6 +134,7 @@ impl Project {
         Ok(format!("{:?}-{}", m.modified()?, m.len()))
     }
     fn api(&mut self, route: &str, v: Value) -> Result<Vec<u8>> {
+        let swedish=v["uiLanguage"]=="sv";
         match route {
             "locale" => {
                 let mode = v["mode"].as_str().unwrap_or("");
@@ -170,7 +171,7 @@ impl Project {
                         title.chars().any(|c|c.is_control() || r#"<>:"/\|?*"#.contains(c)) {
                         String::new()
                     } else { format!("{title}.scad") };
-                    let path=pick(&self.window,"new",&suggested)?;
+                    let path=pick(&self.window,"new",&suggested,swedish)?;
                     if !path.to_string_lossy().to_lowercase().ends_with(".scad") || path.with_extension("cadaver.json").exists(){
                         return Err("Choose a new .scad filename".into());
                     }
@@ -182,7 +183,7 @@ impl Project {
                     recent_projects(None).into_iter().find(|p|*p==wanted)
                         .filter(|p|p.is_file()).ok_or("Project unavailable. Locate the file using Open SCAD.")?
                 } else if route == "open" {
-                    pick(&self.window, "open", "")?
+                    pick(&self.window, "open", "",swedish)?
                 } else {
                     self.path.clone()
                 };
@@ -275,7 +276,7 @@ impl Project {
                 let dest = pick(
                     &self.window,
                     "save",
-                    v["name"].as_str().unwrap_or("model.stl"),
+                    v["name"].as_str().unwrap_or("model.stl"),swedish,
                 )?;
                 if !dest
                     .extension()
@@ -291,7 +292,7 @@ impl Project {
                 let f = home().join("slicer.txt");
                 let mut exe = PathBuf::from(fs::read_to_string(&f).unwrap_or_default());
                 if !exe.is_file() || v["change"] == true {
-                    exe = pick(&self.window, "slicer", "")?;
+                    exe = pick(&self.window, "slicer", "",swedish)?;
                     fs::write(f, exe.to_string_lossy().as_bytes())?
                 }
                 Command::new(exe)

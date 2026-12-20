@@ -26,7 +26,7 @@
     header,
     footer,
     .row,
-    nav {
+    #view nav {
       display: flex;
       align-items: center;
       gap: 9px;
@@ -102,7 +102,7 @@
       display: block;
       touch-action: none;
     }
-    nav {
+    #view nav {
       position: absolute;
       left: 15px;
       top: 15px;
@@ -110,7 +110,7 @@
       right: 100px;
       pointer-events: none;
     }
-    nav > * {
+    #view nav > * {
       pointer-events: auto;
     }
     aside {
@@ -190,7 +190,7 @@
       width: min(580px, 95%);
       height: 78%;
     }
-    textarea {
+    #code {
       width: 100%;
       height: calc(100% - 60px);
       background: #121213;
@@ -417,7 +417,7 @@ button:focus-visible,summary:focus-visible,input:focus-visible,textarea:focus-vi
 #workflow h1{margin:8px 0;font-weight:600;letter-spacing:-.7px}
 #workflow h2{margin:0;font-size:19px}
 #workflow p,#finishPanel p{margin:10px 0 15px}
-#workflow textarea{margin:6px 0 12px}
+#workflow textarea{height:auto;white-space:pre-wrap;margin:6px 0 12px}
 #workflow .columns{grid-template-columns:minmax(0,1.14fr) minmax(0,1fr);align-items:start}
 #workflow .card{padding:22px;min-width:0}
 #workflow .primary,#finishPanel .primary,#approve,#videoReview .primary{padding:11px 16px;background:#bc3027;border:1px solid #e24c42;color:white;font-weight:600}
@@ -472,7 +472,7 @@ body.intake #updates,body.final #updates{margin-left:auto}
 #projectList button:hover,#projectList button[aria-current=true]{background:#302624;border-color:#694038}
 #projectTitle{box-sizing:border-box;width:100%;font-size:18px;padding:12px;margin:6px 0 16px;background:#202021;color:#fff0dc;border:1px solid #494949;border-radius:6px}
 #briefForm{min-width:0}
-#briefForm label{display:block}
+#briefForm label:not([hidden]){display:block}
 </style>
   <body class="compact">
   <header>

@@ -1,6 +1,48 @@
 "use strict";
 window.Locale=(()=>{
-const sv=Object.fromEntries(`System default|Systemspråk
+const sv=Object.fromEntries(`Bone fragments|Benfragment
+Dust particles|Dammpartiklar
+Smoke density|Röktäthet
+Smoke size|Rökstorlek
+Turbulence|Turbulens
+Air resistance|Luftmotstånd
+Lifetime|Livslängd
+Impact strength|Slagstyrka
+Spring stiffness|Fjäderstyvhet
+Damping|Dämpning
+Frizz density|Fibertäthet
+Preparing mesh|Förbereder modell
+Checking GitHub…|Söker på GitHub…
+Up to date|Du har den senaste versionen
+Downloaded and verified|Hämtad och verifierad
+Update available|Uppdatering tillgänglig
+Downloading…|Hämtar…
+Checking checksum…|Kontrollerar kontrollsumma…
+Cannot reach public releases. Check network and GitHub access.|Kunde inte hämta versioner. Kontrollera nätverket och åtkomsten till GitHub.
+Finish the current operation first.|Slutför den pågående åtgärden först.
+Session ended. Reopen CADAVER.|Sessionen har avslutats. Öppna CADAVER igen.
+Turn off Section before measuring|Stäng av Snitt innan du mäter
+Source file unavailable|Källfilen är inte tillgänglig
+No solid difference detected|Ingen skillnad i volym hittades
+Difference · green added / red removed|Skillnad · grönt tillagt / rött borttaget
+Exit Diff to export the current model|Avsluta jämförelsen för att exportera aktuell modell
+Exit Diff to inspect the model|Avsluta jämförelsen för att granska modellen
+Exit Diff to export|Avsluta jämförelsen för att exportera
+Could not save effects settings|Kunde inte spara effektinställningarna
+Impact needs an idle solid up to 100k triangles, motion enabled and inspection modes off.|För nedslag behövs en stillastående modell med högst 100 000 trianglar. Slå på rörelse och stäng av granskningslägen.
+Select a finished solid with Section and Diff off.|Välj en färdig modell och stäng av snitt och jämförelse.
+Choose the slicer executable on first use. Shift-click to change.|Välj slicerns programfil första gången. Skiftklicka för att byta.
+Opening direct session…|Startar direktanslutning…
+Pairing timed out. Restart Capture or use local HTTP.|Tiden för parkoppling gick ut. Starta om Capture eller använd lokal HTTP.
+HTTPS unavailable. Retry with Stop → Capture, or choose local HTTP.|HTTPS är inte tillgängligt. Avsluta sessionen och öppna Capture igen eller välj lokal HTTP.
+Generate your first draft in References to unlock this step.|Skapa ett första utkast i Underlag för att låsa upp steget.
+Wait for the current operation.|Vänta tills åtgärden är klar.
+Choose a new .scad filename|Välj ett nytt .scad-filnamn
+Choose a new writable filename|Välj ett nytt filnamn i en skrivbar mapp
+Generate a first draft in References.|Skapa ett första utkast i Underlag.
+Create the first parametric model from the approved brief and checklist.|Skapa den första parametriska modellen från den godkända beskrivningen och checklistan.
+Revise the current model using the approved brief and checklist.|Uppdatera modellen enligt den godkända beskrivningen och checklistan.
+System default|Systemspråk
 Language|Språk
 Brief|Beskrivning
 References|Underlag
@@ -276,6 +318,9 @@ function translate(s){
  .replace("of area","av ytan").replace("Current preview · assumes a closed mesh","Aktuell förhandsvisning · förutsätter en sluten modell");
  const key=s.trim().replace(/\s+/g," ");
  const result=Object.hasOwn(sv,key)?sv[key]:key
+ .replace(/^Rendering /,"Renderar ").replace(/^Previewing /,"Förhandsvisar ").replace(/^Loading mesh /,"Läser modell ")
+ .replace(/^Downloading /,"Hämtar ").replace(/^Update & Restart /,"Uppdatera och starta om ").replace(/^Update v/,"Uppdatera till v")
+ .replace(/ · Brief$/," · Beskrivning").replace(/ · References$/," · Underlag").replace(/ · Cached · /," · Cachelagrad · ")
  .replace(/^Analyze sends your brief, notes and (\d+) selected photos? to Codex\..*$/,"Beskrivning, anteckningar och valda foton ($1) skickas till Codex. Du får granska frågorna innan modellen skapas.")
  .replace(/^(\d+) of (\d+) still to answer$/,"$1 av $2 frågor kvar")
  .replace(/^(\d+) of (\d+) photos included\. Check up to 6\. Click an image to edit\./,"$1 av $2 foton valda. Välj högst 6. Klicka på en bild för att redigera.")
@@ -298,6 +343,7 @@ if(!embedded)document.querySelector(desktop?"#steps":"header").append(menu);
 const originals=new WeakMap();
 function localize(node){
  const el=node.nodeType===3?node.parentElement:node;
+ if(el?.id==="briefProject"&&el.dataset.saved==="true")return;
  if(!el||!el.closest||el.closest("script,style,svg,[data-verbatim],#params,#variant,#parts label,#projectName,#description,#notes,#messages .human,#questions legend,#photos img,#changes"))return;
  if(node.nodeType===3){
    if(el.matches("textarea,input")||!node.data.trim())return;

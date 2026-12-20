@@ -179,6 +179,12 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await p.fill("#briefInput","Jag behöver ett nytt handtag.");
     assert.equal(await p.inputValue("#projectTitle"),"Nytt handtag");
     await p.fill("#briefInput","");
+    for(const width of [780,1500]){
+      await p.setViewportSize({width,height:920});
+      const rail=await p.locator("#projectRail").boundingBox(), form=await p.locator("#briefInput").boundingBox();
+      assert(rail.x+rail.width<form.x && form.width>350 && form.height<250,"Project sidebar overlaps Brief");
+      assert(await p.locator("#continueBrief").evaluate(el=>el.getBoundingClientRect().bottom<innerHeight));
+    }
     await p.screenshot({path:"Start.png"});
     const reopening=p.waitForRequest(r=>r.url().endsWith("/recent"));
     await p.click("#projectList button");

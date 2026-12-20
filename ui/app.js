@@ -36,7 +36,7 @@ window.addEventListener("pageshow", (e) => {
   if (e.persisted) watchWindow();
 });
 async function api(route, body = {}, transfer) {
-  if(["lab-send","lab-analyze","lab-brief"].includes(route))body={...body,uiLanguage:Locale.language};
+  if(["open","new","export","slicer","lab-send","lab-analyze","lab-brief"].includes(route))body={...body,uiLanguage:Locale.language};
   const r = await fetch("/" + route, {
     method: "POST",
     headers,
@@ -2142,7 +2142,7 @@ async function requestRevision(demo,fromReview=false){
   const message=fromReview?(project.code===blankSource?"Create the first parametric model from the approved brief and checklist.":"Revise the current model using the approved brief and checklist."):demo?"Raise the tray to 50 mm.":$("promptText").value.trim();
   if(!message){$("connection").textContent="Describe a change before sending.";return $("promptText").focus();}
   if(!demo && $("code").value!==project.code.replace(/\r\n?/g,"\n")) return msg("Apply or discard your code edits first.");
-  const request={photos:demo?[]:[...attached],message,workflow:demo?undefined:contextData(),code:project.code,params:snapshot(),points:fromReview?[]:currentPoints().map((xyz,i)=>({number:i+1,xyz_mm:xyz})),parent:selectedRev};
+  const request={photos:demo?[]:[...attached],message:fromReview?Locale.translate(message):message,workflow:demo?undefined:contextData(),code:project.code,params:snapshot(),points:fromReview?[]:currentPoints().map((xyz,i)=>({number:i+1,xyz_mm:xyz})),parent:selectedRev};
   pendingTurn=true;
   const keys=["open","newProject","submitTurn","demoRun","apply","promptText"];
   keys.forEach(id=>$(id).disabled=true);

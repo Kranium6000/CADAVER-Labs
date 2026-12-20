@@ -27,7 +27,7 @@ unsafe extern "system" fn find_owner(hwnd: HWND, data: LPARAM) -> i32 {
     1
 }
 
-pub fn pick(window: &str, kind: &str, name: &str) -> Result<PathBuf> {
+pub fn pick(window: &str, kind: &str, name: &str, swedish: bool) -> Result<PathBuf> {
     let marker = format!("CADAVER [{}]", window.get(..8).ok_or("Missing window ID")?);
     let mut owner = Owner {
         marker: &marker,
@@ -49,6 +49,14 @@ pub fn pick(window: &str, kind: &str, name: &str) -> Result<PathBuf> {
         ),
         _ => ("Open model", "OpenSCAD (*.scad)\0*.scad\0\0", "scad"),
     };
+    let label = if swedish {
+        match kind {
+            "new" => "Nytt projekt · Välj en ny SCAD-fil",
+            "save" => "Spara STL",
+            "slicer" => "Välj Anycubic Slicer Next",
+            _ => "Öppna modell",
+        }
+    } else { label };
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<_>>();
     let (title, filter, ext) = (wide(label), wide(filter), wide(ext));
     let mut file = wide(name);
