@@ -309,7 +309,13 @@ impl Project {
                 if route == "render" {
                     return Ok(data);
                 }
-                let warnings = check(&data)?;
+                let mut bounds=[250.0;3];
+                if let Some(size)=v.get("buildVolume"){
+                    for (axis,limit) in bounds.iter_mut().enumerate(){
+                        *limit=size[axis].as_f64().filter(|x| (1.0..=10000.0).contains(x)).ok_or("Invalid build volume")? as f32;
+                    }
+                }
+                let warnings = check_volume(&data,bounds,swedish)?;
                 if !warnings.is_empty() && v["accept"] != true {
                     return Ok(json!({"warning":warnings}).to_string().into_bytes());
                 }
@@ -329,12 +335,23 @@ impl Project {
                 Ok(json!({"saved":dest}).to_string().into_bytes())
             }
             "slicer" => {
-                let f = home().join("slicer.txt");
+                let key=match v["app"].as_str().unwrap_or("any"){
+                    x @ ("any"|"orca"|"bambu"|"prusa"|"cura"|"custom")=>x,
+                    _=>return Err("Unknown slicer".into())
+                };
+                let f=effects_path().with_file_name(format!("labs-slicer-{key}.txt"));
                 let mut exe = PathBuf::from(fs::read_to_string(&f).unwrap_or_default());
+                if key=="any" && !f.exists(){
+                    exe=PathBuf::from(fs::read_to_string(home().join("slicer.txt")).unwrap_or_default());
+                }
+                if v["inspect"]==true{return Ok(json!({"path":if exe.is_file(){exe.to_string_lossy().to_string()}else{String::new()}}).to_string().into_bytes());}
                 if !exe.is_file() || v["change"] == true {
                     exe = pick(&self.window, "slicer", "",swedish)?;
+                    if !exe.is_file() || !exe.extension().is_some_and(|x|x.eq_ignore_ascii_case("exe")){return Err("Select an executable (.exe)".into());}
+                    fs::create_dir_all(f.parent().unwrap())?;
                     fs::write(f, exe.to_string_lossy().as_bytes())?
                 }
+                if v["configure"]==true{return Ok(json!({"path":exe}).to_string().into_bytes());}
                 Command::new(exe)
                     .arg(self.last.as_ref().ok_or("Export first")?)
                     .spawn()?;
@@ -344,7 +361,8 @@ impl Project {
         }
     }
 }
-fn check(data: &[u8]) -> Result<String> {
+fn check(data: &[u8]) -> Result<String> {check_volume(data,[250.0;3],false)}
+fn check_volume(data:&[u8],bounds:[f32;3],swedish:bool)->Result<String>{
     use std::collections::HashMap;
     let mut edges = HashMap::new();
     let mut lo = [f32::INFINITY; 3];
@@ -377,8 +395,11 @@ fn check(data: &[u8]) -> Result<String> {
     if edges.values().any(|e| *e != (2, 0)) {
         msg.push_str("Open, non-manifold or inconsistently oriented edges. ")
     }
-    if (0..3).any(|i| hi[i] - lo[i] > 250.001) {
-        msg.push_str("Exceeds Kobra S1 build volume (250 mm per axis) in this orientation.")
+    for i in 0..3 {
+        if hi[i]-lo[i] > bounds[i]+0.001 {
+            let warning=if swedish {"Överskrider byggvolymen"} else {"Exceeds build volume"};
+            msg.push_str(&format!("{} · {} {:.2} > {} mm. ",warning,["X","Y","Z"][i],hi[i]-lo[i],bounds[i]));
+        }
     }
     Ok(msg)
 }
@@ -644,7 +665,8 @@ fn mesh_checks() {
     d[80] = 1;
     d[96..100].copy_from_slice(&251f32.to_le_bytes());
     let m = check(&d).unwrap();
-    assert!(m.contains("Kobra") && m.contains("edges"));
+    assert!(m.contains("build volume") && m.contains("edges"));
+    assert!(!check_volume(&d,[10000.0;3],false).unwrap().contains("build volume"));
 }
 
 #[test]

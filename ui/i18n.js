@@ -52,6 +52,50 @@ Generate a first draft in References.|Skapa ett första utkast i Underlag.
 Create the first parametric model from the approved brief and checklist.|Skapa den första parametriska modellen från den godkända beskrivningen och checklistan.
 Revise the current model using the approved brief and checklist.|Uppdatera modellen enligt den godkända beskrivningen och checklistan.
 System default|Systemspråk
+Settings|Inställningar
+General|Allmänt
+Interface language|Gränssnittsspråk
+System default follows Windows. Spoken language is set separately in Review video.|Systemstandard följer Windows. Talspråk väljs separat under Granska video.
+Printing|Utskrift
+Default printer|Standardskrivare
+Printer|Skrivare
+Custom printer|Egen skrivare
+Printer & fit|Skrivare och passform
+Build volume in millimetres|Byggvolym i millimeter
+Slicer|Slicer
+Default slicer|Standardslicer
+Other slicer|Annan slicer
+Choose application…|Välj program…
+Choose an application now or at first launch.|Välj program nu eller när du öppnar slicern första gången.
+Choose the installed .exe once per slicer. After export, Labs opens the last STL. Select the matching printer and check the layers in your slicer.|Välj installerad .exe-fil en gång per slicer. Efter export kan du öppna den senaste STL-filen. Välj rätt skrivare och kontrollera lagren i slicern.
+Use as defaults|Använd som standard
+Print settings|Utskriftsinställningar
+Defaults saved|Standardval sparade
+Could not save settings.|Kunde inte spara inställningarna.
+Open in slicer|Öppna i slicer
+Too large on|För stor längs
+Within build volume|Ryms i byggvolymen
+Enter a build size from 1 to 10000 mm. Reset to 250 mm.|Ange ett mått från 1 till 10000 mm. Måttet återställdes till 250 mm.
+Appearance|Utseende
+Bone|Ben
+Bone detail|Benstruktur
+Soft shadows|Mjuka skuggor
+Surface detail and lighting only affect the preview.|Ytstruktur och belysning påverkar bara förhandsvisningen.
+Reset appearance|Återställ utseendet
+Motion & dust|Rörelse och damm
+Take the 4-step tour|Visa guiden i fyra steg
+Skip|Hoppa över
+Back|Tillbaka
+Next|Nästa
+Done|Klar
+Start with one sentence. Say what the part should do and where it needs to fit. Save the project to continue.|Börja med en mening. Beskriv delens funktion och var den ska passa. Spara projektet för att fortsätta.
+Example · A shallow tray with two compartments for my desk.|Exempel · En låg låda med två fack till skrivbordet.
+Add notes or capture photos and video. Review the transcript and copy useful instructions into Notes. Analyze sends the brief, notes and checked photos to Codex.|Skriv anteckningar eller ta bilder och spela in video. Granska texten och kopiera instruktionerna till Anteckningar. Vid analys skickas beskrivning, anteckningar och valda foton till Codex.
+Check dimensions and assumptions, then answer the open questions before generating.|Kontrollera mått och antaganden och besvara frågorna innan du skapar modellen.
+Adjust parameters locally, or mark a point and describe a change. Preview request shows what will go to Codex.|Justera parametrar lokalt eller markera en punkt och beskriv en ändring. Granska förfrågan visar vad som skickas till Codex.
+Check the new version in the viewport. Version History lets you return to an earlier design.|Granska den nya versionen i 3D-vyn. I versionshistoriken kan du gå tillbaka till en tidigare modell.
+Choose your printer and check the size and overhangs. Export the selected parts as STL files, then open the last file in your slicer.|Välj skrivare och kontrollera storlek och överhäng. Exportera valda delar som STL-filer och öppna den sista i slicern.
+Confirm the printer, orientation, supports and layer preview before printing.|Kontrollera skrivare, orientering, stöd och lager innan du skriver ut.
 Language|Språk
 Brief|Beskrivning
 References|Underlag
@@ -384,7 +428,7 @@ Object.assign(sv,{
 });
 function translate(s){
  if(lang!=="sv")return s;
- if(s.includes("Kobra S1 · ")&&s.includes("Solid volume ≈ "))return s
+ if(s.includes("Solid volume ≈ "))return s
  .replace("Assembly bounds · select one part for individual fit","Hela modellen · välj en del för att kontrollera passformen")
  .replace("Exceeds 250 mm","Överskrider 250 mm").replace("Within 250 mm per axis","Inom 250 mm per axel")
  .replace("Solid volume","Volym").replace("Surface","Yta").replace("Overhangs","Överhäng")

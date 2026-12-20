@@ -65,6 +65,8 @@ jobs:
             Final.png
             Split.png
             Compact.png
+            Settings.png
+            Tour.png
             Capture.png
             Frizz.png
       - shell: pwsh

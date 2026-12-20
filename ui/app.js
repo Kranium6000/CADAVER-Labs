@@ -106,24 +106,29 @@ const scene = new T.Scene(),
   );
 renderer.localClippingEnabled = true;
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = T.PCFSoftShadowMap;
+renderer.shadowMap.type = T.PCFShadowMap;
 key.castShadow = true;
 key.shadow.mapSize.set(2048, 2048);
+key.shadow.radius=1.65;
 key.shadow.normalBias = 0.18;
-key.shadow.bias = -0.0002;
+key.shadow.bias = -0.00042;
 grid.renderOrder = 2;
 const floor = new T.Mesh(
   new T.PlaneGeometry(2000, 2000),
-  new T.ShadowMaterial({ opacity: 0.38, depthWrite: false }),
+  new T.ShadowMaterial({ opacity: 0.32, depthWrite: false, dithering:true }),
 );
 floor.receiveShadow = true;
-const fill = new T.DirectionalLight(0xe4eeff, 1.3);
+const rimLight=new T.DirectionalLight(0xffe6c9,1.12);
+rimLight.position.set(1,1.6,1);
+const skyLight=new T.HemisphereLight(0xfff6e8,0x927c77,1.25);
+skyLight.position.set(0,0,1);
+const fill = new T.DirectionalLight(0xd5e6ff, .80);
 fill.position.set(-1, 2, 1.4);
 scene.add(
   key,
   key.target,
   fill,
-  new T.AmbientLight(0xffffff, 1.1),
+  rimLight, skyLight,
   grid,
   floor,
 );
@@ -240,7 +245,16 @@ function makeFibres(g){
   geo.setAttribute("position",new T.Float32BufferAttribute(vertices,3));
   geo.setAttribute("normal",new T.Float32BufferAttribute(normals,3));
   geo.setIndex(indices);
-  return new T.Mesh(geo,new T.MeshStandardMaterial({transparent:true,depthWrite:false}));
+  const strand=new T.MeshStandardMaterial({transparent:true,depthWrite:false,side:T.DoubleSide});
+  strand.forceSinglePass=true;
+  strand.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace("#include <opaque_fragment>",`
+      float grazing=pow(1.-abs(dot(normal,normalize(vViewPosition))),2.);
+      outgoingLight+=diffuseColor.rgb*(.18+.48*grazing);
+      diffuseColor.a*=.56+.34*grazing;
+      #include <opaque_fragment>`);
+  };
+  return new T.Mesh(geo,strand);
 }
 function detailLayer() {
   if(fibres && fibres.userData.owner!==mesh?.geometry) {
@@ -312,8 +326,8 @@ function draw() {
   cc.position.copy(dir).multiplyScalar(3);
   cc.up.copy(camera.up);
   cc.lookAt(0, 0, 0);
-  floor.visible = $("grid").checked && pitch > 0;
-  grid.visible = floor.visible;
+  grid.visible = $("grid").checked && pitch > 0;
+  floor.visible = grid.visible && key.castShadow;
   hideInk();
   detailLayer();
   updateMark();
@@ -445,12 +459,53 @@ $("measure").onclick = () => {
   draw();
   if (start) $("distance").textContent = "Select first point";
 };
+// Model-space grain stays attached while orbiting. Derivative filtering
+// fades detail below pixel size. Nothing here changes the exported triangles.
+const grainAmount={value:.65};
+function boneSurface(shader){
+  shader.uniforms.grainAmount=grainAmount;
+  shader.vertexShader="varying vec3 boneP;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\n boneP=position;");
+  shader.fragmentShader=`
+    varying vec3 boneP;
+    uniform float grainAmount;
+    float boneHash(vec3 p){
+      p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);
+    }
+    float boneNoise(vec3 p){
+      vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+      vec3 x=vec3(1,0,0),y=x.yxz,z=x.yzx;
+      return mix(mix(mix(boneHash(i),boneHash(i+x),f.x),mix(boneHash(i+y),boneHash(i+y+x),f.x),f.y),
+                 mix(mix(boneHash(i+z),boneHash(i+z+x),f.x),mix(boneHash(i+z+y),boneHash(i+z+y+x),f.x),f.y),f.z);
+    }
+  `+shader.fragmentShader.replace("#include <color_fragment>",`
+    #include <color_fragment>
+    float footprint=length(fwidth(boneP));
+    float vein=boneNoise(boneP*vec3(.38,.4,.105));
+    float fibre=(boneNoise(boneP*vec3(3.1,3.1,.64)+vein)-.5)*(1.-smoothstep(.1,.65,footprint));
+    float pits=smoothstep(.68,.92,boneNoise(boneP*6.8))*(1.-smoothstep(.05,.3,footprint));
+    float relief=grainAmount*(fibre*.15-pits*.34);
+    diffuseColor.rgb*=1.+grainAmount*(vein-.5)*vec3(.09,.14,.21)+relief;
+  `).replace("#include <normal_fragment_maps>",`
+    #include <normal_fragment_maps>
+    vec3 gx=dFdx(-vViewPosition),gy=dFdy(-vViewPosition);
+    vec3 rx=cross(gy,normal),ry=cross(normal,gx);
+    float detBone=dot(gx,rx);
+    vec3 slope=(dFdx(relief)*rx+dFdy(relief)*ry)*sign(detBone)/max(abs(detBone),.0000001);
+    normal=normalize(normal-.068*slope);
+  `).replace("#include <opaque_fragment>",`
+    outgoingLight+=diffuseColor.rgb*vec3(.14,.08,.04)*pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
+    #include <opaque_fragment>`);
+}
 function style() {
   if (!mesh) return;
   let m = mesh.material;
   m.vertexColors = mesh.userData.diff || $("over").checked;
   m.color.set(m.vertexColors ? "white" : $("color").value);
-  m.roughness = [0.83,0.38,0.3][$("finish").selectedIndex];
+  const bone=$("finish").selectedIndex===3&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked;
+  m.onBeforeCompile=bone?boneSurface:T.Material.prototype.onBeforeCompile;
+  grainAmount.value=+$("grain").value/100;
+  m.dithering=true;
+  m.roughness = [0.83,0.38,0.3,.68][$("finish").selectedIndex];
   m.metalness = $("finish").selectedIndex === 2 ? 0.53 : 0;
   m.wireframe = $("wire").checked;
   m.transparent = $("ghost").checked;
@@ -851,7 +906,8 @@ function puff(emit,span,energy,tint,floorZ) {
           q+=.78*vec2(noise(q+driftTime*.3),noise(q+4.-driftTime*.32));
           float d=.53*noise(q)+.28*noise(q*2.15-driftTime*.45)+.13*noise(q*4.4+driftTime*.6)+.06*noise(q*9.);
           a=density*(.045+.135*smoothstep(.16,.84,d))*(1.-smoothstep(.0,.5,length(uv)));
-          light=.55+.65*d;
+          light=.8+.68*d+.3*smoothstep(.15,.48,length(uv));
+          a*=.78;
         }
         gl_FragColor=vec4(tint*light,a*vState.w);
         #include <colorspace_fragment>
@@ -1259,6 +1315,7 @@ function display(buff, reset, added = null, draft = false) {
       colors[i+2]=i<added*9?0.28:0.02;
     }
   }
+  printBounds=added===null?dims.toArray():null;updateFit();
   $("analysis").textContent = added === null ?
     (parts.length > 1 && parts.filter(p=>p.checked).length > 1 ?
       "Assembly bounds · select one part for individual fit\n" : "") + printStats(pos,dims)
@@ -1281,15 +1338,13 @@ function display(buff, reset, added = null, draft = false) {
   grid.position.set(0, 0, box.min.z - 0.08);
   floor.position.copy(grid.position);
   floor.position.z -= 0.01;
-  const span = dims.length();
+  const span = Math.max(.01,dims.length());
+  key.shadow.normalBias=span*.00095;
   key.position.copy(center).addScaledVector(new V(-1, -1, 2), span);
   key.target.position.copy(center);
   Object.assign(key.shadow.camera, {
-    left: -span,
-    right: span,
-    top: span,
-    bottom: -span,
-    far: 5 * span,
+    left: -.68*span,right:.68*span,top:.68*span,bottom:-.68*span,
+    near:span*1.35,far:span*3.65,
   });
   key.shadow.camera.updateProjectionMatrix();
   $("dims").textContent =
@@ -1399,7 +1454,7 @@ function preview(draft = false, detail) {
   }
   const id = ++version;
   pending = { id, draft, epoch: generation };
-  $("slicer").hidden = true;
+  $("launchStatus").textContent="";$("slicer").hidden = true;
   if (busy) return;
   run();
 }
@@ -1497,6 +1552,7 @@ async function run() {
         if (mesh) mesh.visible = false;
         if(previousFull && previousFull !== mesh?.geometry) previousFull.dispose();
         previousFull = null;
+        printBounds=null;updateFit();
         $("analysis").textContent = "Preview unavailable";
         $("dims").textContent = "";
         draw();
@@ -1674,7 +1730,7 @@ function printStats(pos,dims) {
     volume+=a.dot(normal);
     if(normal.z < -0.707107*length && Math.max(pos[i+2],pos[i+5],pos[i+8])>box.min.z+0.01) steep+=length;
   }
-  return ["Kobra S1 · "+(Math.max(...dims.toArray())>250.001?"Exceeds 250 mm":"Within 250 mm per axis"),
+  return [
     "Solid volume ≈ "+(Math.abs(volume)/6000).toFixed(2)+" cm³",
     "Surface ≈ "+(area/200).toFixed(1)+" cm²",
     "Overhangs >45° ≈ "+(100*steep/(area||1)).toFixed(1)+"% of area",
@@ -1870,7 +1926,7 @@ async function load(route,options={}) {
     await connectAtLaunch();
   }
   Locale.reset();
-  if(first) initEffects(project.effects || {});
+  if(first){initEffects(project.effects || {});loadPreferences(project.effects?.labs);}
   revision = project.revision;
   $("reload").hidden = true;
   baseline = null;
@@ -1937,7 +1993,7 @@ async function exportModel() {
   for (let part of list) {
     msg("Rendering full resolution…");
     let payload = {
-      code,
+      code,buildVolume:volume(),
       params: { ...snapshot, ...(part ? { part } : {}) },
       name:
         (base + (part ? "-" + part : "")).replace(/[\\/:*?"<>|]/g, "_") +
@@ -1949,6 +2005,7 @@ async function exportModel() {
       r = await api("export", { ...payload, accept: true });
     }
     msg("Saved " + r.saved);
+    $("launchStatus").textContent=r.saved;
     $("slicer").hidden = false;
   }
 }
@@ -1957,7 +2014,9 @@ $("slicer").title =
   "Choose the slicer executable on first use. Shift-click to change.";
 $("slicer").onclick = (e) =>
   fileAction(async () => {
-    await api("slicer", { change: e.shiftKey });
+    try{await api("slicer", { app:$("sliceApp").value,change: e.shiftKey });}
+    catch(error){$("launchStatus").textContent=error.message;return;}
+    $("launchStatus").textContent=Locale.translate("Sent to slicer")+" · "+$("sliceApp").selectedOptions[0].textContent;
     msg("Sent to slicer");
     $("printNext").textContent="Sent to slicer. Review orientation, material and layers there before printing.";
   });
@@ -2007,10 +2066,14 @@ if(bridge) {
 let fxTimer, replayTimer, saveTimer, testing=false;
 const fxFlags=["ascii","flex","chips","dust","hair"];
 function storeEffects(){
-  clearTimeout(saveTimer);
-  const flags=Object.fromEntries(fxFlags.map(k=>[k,$(k).checked]));
-  saveTimer=setTimeout(()=>api("effects",{...fx,flags,speed:$("fxRate").value})
-    .catch(()=>msg("Could not save effects settings")),180);
+ clearTimeout(saveTimer);
+ saveTimer=setTimeout(saveEffectsNow,180);
+}
+async function saveEffectsNow(){
+ clearTimeout(saveTimer);
+ const flags=Object.fromEntries(fxFlags.map(k=>[k,$(k).checked]));
+ try{await api("effects",{...fx,flags,speed:$("fxRate").value,labs:preferences()});$("prefStatus").textContent="";return true;}
+ catch{$("prefStatus").textContent="Could not save settings.";msg("Could not save effects settings");return false;}
 }
 function cancelTests(){
   clearTimeout(fxTimer);

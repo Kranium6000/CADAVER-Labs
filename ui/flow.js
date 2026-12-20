@@ -6,7 +6,153 @@ const phaseButtons=["Brief","References","Design","Final Form"].map((name,i)=>{
  b.onclick=()=>i===1&&stageIndex===0?$("continueBrief").click():setStage(i);
  return b;
 });
-$("steps").append($("uiLanguage"));
+const machines={
+ kobra:["Anycubic Kobra S1",250,250,250],
+ mini:["Bambu Lab A1 mini",180,180,180],
+ p1s:["Bambu Lab P1S",256,256,256],
+ mk4:["Original Prusa MK4S",250,210,220],
+ custom:["Custom printer"]
+};
+const slicers={any:"Anycubic Slicer Next",orca:"OrcaSlicer",bambu:"Bambu Studio",prusa:"PrusaSlicer",cura:"UltiMaker Cura",custom:"Other slicer"};
+const coords=["bedX","bedY","bedZ"];
+const prefIds=["defaultPrinter","defaultSlicer","color","light","finish","grid","grain","softShadows",...coords];
+let tourSeen=false,printBounds=null;
+for(const id of ["defaultPrinter","printer"])for(const [k,[name]] of Object.entries(machines))option($(id),name,k);
+for(const id of ["defaultSlicer","sliceApp"])for(const [k,name] of Object.entries(slicers))option($(id),name,k);
+for(const id of ["grid","color","light","finish"])$("appearance").append($(id).closest(".row"));
+$("motionSlot").append($("fxPanel"));
+$("fxPanel").open=true;
+$("languageSlot").append($("uiLanguage"));
+$("updateLink").hidden=!bridge;
+$("openUpdates").onclick=()=>panel.showModal();
+function preferences(){
+ return {tourSeen,...Object.fromEntries(prefIds.map(id=>[id,$(id).type==="checkbox"?$(id).checked:$(id).value]))};
+}
+function loadPreferences(p={}){
+ for(const id of prefIds){
+   const el=$(id);
+   if(el.type==="checkbox"){if(typeof p[id]==="boolean")el.checked=p[id];}
+   else if(typeof p[id]==="string" && (!el.options||Array.from(el.options).some(o=>o.value===p[id])))el.value=p[id];
+ }
+ tourSeen=!!p.tourSeen;
+ $("printer").value=$("defaultPrinter").value;
+ $("sliceApp").value=$("defaultSlicer").value;
+ $("customVolume").hidden=$("defaultPrinter").value!=="custom";
+ $("welcomeTour").hidden=tourSeen;
+ applyView();updateFit();
+}
+function applyView(){
+ const soft=$("softShadows").checked;
+ key.shadow.radius=soft?1.65:1;
+ key.castShadow=soft;
+ floor.visible=soft&&$("grid").checked;
+ $("grain").disabled=$("finish").selectedIndex!==3;
+ if(mesh)style();
+}
+function volume(){
+ const profile=machines[$("printer").value];
+ return profile.length===4?profile.slice(1):coords.map(id=>+$(id).value);
+}
+function updateFit(){
+ const size=volume(),fit=$("bedFit");
+ $("bedSize").textContent=size.join(" × ")+" mm";
+ fit.hidden=!printBounds||!!difference;
+ if(fit.hidden)return;
+ const over=printBounds.map((n,i)=>n>size[i]+.001?"XYZ"[i]:"").filter(Boolean);
+ fit.classList.toggle("warn",!!over.length);
+ fit.textContent=(over.length?Locale.translate("Too large on")+" "+over.join(", "):Locale.translate("Within build volume"))+" · "+printBounds.map(n=>+n.toFixed(2)).join(" × ")+" mm";
+}
+function choosePage(index){
+ Array.from($("prefPages").children).forEach((el,i)=>el.hidden=i!==index);
+ Array.from($("prefNav").children).forEach((el,i)=>el.setAttribute("aria-current",String(i===index)));
+ $("prefPages").scrollTop=0;
+ $("customVolume").hidden=$("defaultPrinter").value!=="custom"&&$("printer").value!=="custom";
+ if(index===1)readSlicer(false);
+}
+Array.from($("prefPages").children).forEach((el,i)=>{
+ const b=add($("prefNav"),"button",el.querySelector("h3").textContent);
+ b.onclick=()=>choosePage(i);
+});
+function openPrefs(index){
+ $("settings").showModal();choosePage(index);
+}
+$("settingsButton").onclick=()=>openPrefs(0);
+$("printSetup").onclick=()=>openPrefs(1);
+$("prefsClose").onclick=()=>$("settings").close();
+$("settings").onclose=()=>{cancelTests();storeEffects();};
+$("settings").oninput=e=>{
+ const id=e.target.id;
+ if(!prefIds.includes(id))return;
+ if(coords.includes(id)&&(!e.target.value||!e.target.checkValidity()))return;
+ if(id==="defaultPrinter"){$("printer").value=e.target.value;$("customVolume").hidden=e.target.value!=="custom";}
+ if(id==="defaultSlicer"){$("sliceApp").value=e.target.value;readSlicer(false);}
+ applyView();updateFit();if(stageIndex===3)printState();storeEffects();
+};
+$("settings").addEventListener("change",e=>{
+ if(coords.includes(e.target.id)){
+   const el=e.target;
+   if(!el.value||!el.checkValidity()){el.value=250;$("configStatus").textContent="Enter a build size from 1 to 10000 mm. Reset to 250 mm.";updateFit();storeEffects();}
+ }
+});
+$("resetView").onclick=()=>{
+ $("light").value=2.1;$("color").value="#ebd9c2";$("grid").checked=$("softShadows").checked=true;
+ $("finish").selectedIndex=3;$("grain").value=65;applyView();storeEffects();
+};
+let selectionEpoch=0;
+async function readSlicer(change){
+ const epoch=++selectionEpoch;
+ $("configStatus").textContent="";$("appPath").textContent="";
+ try{
+   const r=await api("slicer",{app:$("defaultSlicer").value,inspect:!change,configure:change,change});
+   if(epoch===selectionEpoch)$("appPath").textContent=r.path||Locale.translate("Choose an application now or at first launch.");
+ }catch(e){if(epoch===selectionEpoch)$("configStatus").textContent=e.message;}
+}
+$("chooseApp").onclick=()=>readSlicer(true);
+$("printer").onchange=$("sliceApp").onchange=()=>{
+ $("printSaved").textContent=$("launchStatus").textContent="";updateFit();printState();
+ if($("printer").value==="custom"&&$("defaultPrinter").value!=="custom"){
+   $("customVolume").hidden=false;
+ }
+};
+$("makeDefault").onclick=async()=>{
+ $("defaultPrinter").value=$("printer").value;$("defaultSlicer").value=$("sliceApp").value;
+ $("customVolume").hidden=$("defaultPrinter").value!=="custom";
+ $("printSaved").textContent=await saveEffectsNow()?"Defaults saved":"Could not save settings.";
+};
+new MutationObserver(updateFit).observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
+
+const tourPages=[
+ ["Brief","Start with one sentence. Say what the part should do and where it needs to fit. Save the project to continue.","Example · A shallow tray with two compartments for my desk."],
+ ["References","Add notes or capture photos and video. Review the transcript and copy useful instructions into Notes. Analyze sends the brief, notes and checked photos to Codex.","Check dimensions and assumptions, then answer the open questions before generating."],
+ ["Design","Adjust parameters locally, or mark a point and describe a change. Preview request shows what will go to Codex.","Check the new version in the viewport. Version History lets you return to an earlier design."],
+ ["Final Form","Choose your printer and check the size and overhangs. Export the selected parts as STL files, then open the last file in your slicer.","Confirm the printer, orientation, supports and layer preview before printing."]
+];
+const trayShape='<path fill="#392f2a" d="M92 76l94 43 112-53v35l-112 54-94-44z"/><path fill="#ebd5b6" fill-rule="evenodd" d="M92 76l112-52 94 42-112 53z M108 76l96-44 78 34-96 45z"/><path fill="#564338" d="M108 76l96-44 78 34-96 45z"/><path d="M204 32v26l-67 31m67-31 50 22M186 119v36"/><path fill="#ffc9a1" d="M155 54l77 36 7-4-77-35z"/>';
+const tourImages=[
+ '<g transform="translate(-18 6)"><path stroke-dasharray="4 5" d="M92 76l112-52 94 42-112 53z M92 76v35l94 44 112-54V66M186 119v36M155 48l84 38"/><g stroke="#ff735e"><path d="M81 63l110-51M78 56l7 14m102-64 8 14M270 114l53-71 12 9-54 70-18 10z"/><path fill="#ff735e" d="M323 43l9-12 12 9-9 12zM263 132l7-18 11 8z"/></g></g>',
+ '<g transform="translate(20 30) scale(.8)">'+trayShape+'</g><g stroke="#ff735e"><path d="M74 51V30h24m149 0h24v21M74 131v20h24m149 0h24v-20M111 104l66 31m-69-24 6-14m60 45 6-14"/><rect x="288" y="23" width="62" height="128" rx="10"/><path d="M308 33h20m-16 108h14M300 91h5l4-16 6 33 6-53 5 41 4-13 4 8h5"/></g>',
+ '<g transform="translate(-34 0)">'+trayShape+'</g><g stroke="#ff735e"><circle cx="158" cy="68" r="10"/><circle cx="158" cy="68" r="3" fill="#ff735e"/><path d="M168 68l51-43h63M289 53h65m-65 33h65m-65 33h65"/><g fill="#291e1a"><circle cx="307" cy="53" r="6"/><circle cx="337" cy="86" r="6"/><circle cx="319" cy="119" r="6"/></g></g>',
+ '<path stroke="#ff735e" d="M46 96l158-75 140 63-158 82z"/><g transform="translate(30 6) scale(.84)">'+trayShape+'</g><path stroke="#ff735e" d="M108 78l78 36 94-45M108 84l78 36 94-45M108 90l78 36 94-45"/><circle cx="314" cy="46" r="24" fill="#252a25" stroke="#abd2b5"/><path stroke="#abd2b5" stroke-width="4" d="M302 46l8 9 16-18"/>'
+];
+let tourPage=0;
+function tourAt(i){
+ tourPage=i;
+ const [title,body,tip]=tourPages[i];
+ $("tourArt").innerHTML='<svg viewBox="0 0 390 180" fill="none" stroke="#f4ddbc" stroke-width="1.8" stroke-linejoin="round"><defs><pattern id="dotsLab" patternUnits="userSpaceOnUse" width="14" height="14"><circle cx="7" cy="7" r=".75" fill="#604640" stroke="none"/></pattern></defs><rect stroke="none" width="390" height="180" fill="url(#dotsLab)"/>'+tourImages[i]+'</svg>';
+ $("tourTrack").replaceChildren();
+ tourPages.forEach((_,n)=>add($("tourTrack"),"i").classList.toggle("lit",n<=i));
+ $("tourTitle").replaceChildren("0"+(i+1)+" · ",add(document.createDocumentFragment(),"span",title));
+ $("tourBody").textContent=body;$("tourTip").textContent=tip;
+ $("tourBack").disabled=i===0;$("tourNext").textContent=i===3?"Done":"Next";
+ $("tour").scrollTop=0;
+}
+function dismissTour(){tourSeen=true;$("welcomeTour").hidden=true;storeEffects();}
+$("startTour").onclick=$("replayTour").onclick=()=>{tourAt(0);$("tour").showModal();};
+$("tourBack").onclick=()=>tourAt(tourPage-1);
+$("tourNext").onclick=()=>tourPage===3?$("tour").close():tourAt(tourPage+1);
+$("tourClose").onclick=()=>$("tour").close();
+$("tour").onclose=$("skipTour").onclick=dismissTour;
+
 function stepState(){
  const locked=reviewing||pendingTurn;
  phaseButtons.forEach((b,j)=>{
@@ -24,6 +170,7 @@ function stepState(){
  $("chatToggle").textContent=document.body.classList.contains("focus")?"Show panel":"Hide panel";
 }
 function briefState(){
+ $("welcomeTour").hidden=tourSeen||!welcome;
  $("briefProject").dataset.saved=String(!welcome);
  $("briefProject").textContent=welcome?"New project":project.name;
  $("briefHint").classList.remove("warn");
@@ -82,12 +229,14 @@ function answersState(){
  const qs=flow.questions;
  const unchecked=flow.details?.length&&!flow.confirmed;
  const left=qs?.filter(q=>!q.answer?.trim()).length;
+ $("generate").classList.toggle("primary",!!qs&&!unchecked&&!left);
  $("questionCount").textContent=!qs?"":left?left+" of "+qs.length+" still to answer":unchecked?"Check the details before generating":"Ready to generate · No open questions";
  $("checkSummary").textContent=[flow.note||"No review yet.",...(flow.details||[]).map(d=>d.label+" · "+d.value+" · "+Locale.translate(kinds[d.kind])),...(qs||[]).map(q=>q.label+" · "+(q.answer||"Open"))].join("\n");
 }
 function printState(){
  const exported=!$("slicer").hidden;
  const count=parts.length?parts.filter(p=>p.checked).length:1;
+ $("slicer").textContent=Locale.translate("Open in slicer")+" · "+$("sliceApp").selectedOptions[0].textContent;
  $("printStep").textContent=exported?"03 · Slice & print":"02 · Export";
  $("printNext").textContent=exported?
    "Saved. Open the last exported STL in your slicer, check the layer preview and start the print there.":
@@ -173,6 +322,7 @@ function setStage(i){
 
  if(i===1)$("photoSlot").append($("photos"));else $("inspectSend").before($("photos"));
  if(i===3){
+   updateFit();
    $("printParts").append($("parts"));$("launchSlot").append($("slicer"));
    $("printStats").textContent=$("analysis").textContent;
  }else{
@@ -221,7 +371,7 @@ async function openFlow(route){
  $("briefInput").value=welcome?"":flow.brief||"";
  $("refNotes").value=flow.notes||"";$("reviewStatus").textContent="";
  $("material").value=flow.material||"PLA";$("layer").value=flow.layer||"0.20 mm";
- $("slicer").hidden=true;
+ $("launchStatus").textContent="";$("slicer").hidden=true;
  for(const id of flow.photos||[]){attached.add(id);if($(id)){$(id).checked=true;$(id).parentElement.classList.add("included");}}
  updateAttachments();
  if((project.code===blankSource||route==="recent")&&labRows.length&&!project.resume)activate(labRows.length);

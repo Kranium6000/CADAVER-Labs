@@ -43,7 +43,7 @@ pub fn pick(window: &str, kind: &str, name: &str, swedish: bool) -> Result<PathB
         "new" => ("New project · Choose a new SCAD file", "OpenSCAD (*.scad)\0*.scad\0\0", "scad"),
         "save" => ("Save STL", "STL (*.stl)\0*.stl\0\0", "stl"),
         "slicer" => (
-            "Choose Anycubic Slicer Next",
+            "Choose slicer application (.exe)",
             "Application (*.exe)\0*.exe\0\0",
             "exe",
         ),
@@ -53,7 +53,7 @@ pub fn pick(window: &str, kind: &str, name: &str, swedish: bool) -> Result<PathB
         match kind {
             "new" => "Nytt projekt · Välj en ny SCAD-fil",
             "save" => "Spara STL",
-            "slicer" => "Välj Anycubic Slicer Next",
+            "slicer" => "Välj slicerprogram (.exe)",
             _ => "Öppna modell",
         }
     } else { label };

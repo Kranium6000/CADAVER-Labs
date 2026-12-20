@@ -8,7 +8,9 @@ const fs=require("fs"), assert=require("node:assert/strict");
     const code=fs.readFileSync("Tray.scad","utf8");
     const rows=[];
     let thumbnail,connected=false;
-    p.on("pageerror",console.error);
+    const errors=[];
+    p.on("pageerror",e=>{errors.push(e.message);console.error(e);});
+    p.on("console",m=>{if(/Shader Error|VALIDATE_STATUS false/.test(m.text()))errors.push(m.text());});
     await p.route("http://127.0.0.1/**",route=>{
       const r=route.request(), key=new URL(r.url()).pathname.slice(1);
       if(["","i18n.js","app.js","flow.js","three.js","qr.js","peerjs.min.js","direct.js","capture.html"].includes(key)) return route.fulfill({path:"ui/"+(key==="three.js"?"three.min.js":key||"index.html")});
@@ -73,7 +75,20 @@ const fs=require("fs"), assert=require("node:assert/strict");
     assert.equal(await p.getAttribute("html","lang"),"sv");
     assert.match(await p.textContent("#steps"),/Beskrivning/);
     assert.equal(await p.inputValue("#language"),"auto");
+    await p.click("#settingsButton");
+    assert(await p.isVisible("#languageSlot"));
     await p.selectOption("#uiLanguage","system");
+    await p.click("#replayTour");
+    for(let i=0;i<4;i++){
+      await p.waitForSelector("#tourArt svg");
+      assert((await p.innerText("#tourTitle")).startsWith("0"+(i+1)));
+      if(i===2)await p.screenshot({path:"Tour.png"});
+      await p.click("#tourNext");
+    }
+    await p.locator("#prefNav button").nth(2).click();
+    assert.equal(await p.inputValue("#finish"),"Bone");
+    await p.screenshot({path:"Settings.png"});
+    await p.click("#prefsClose");
     assert.match(await p.textContent("#steps"),/Brief/);
     await p.evaluate(async()=>{
       const next=await api("render",{params:{height:50}});
@@ -207,7 +222,21 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await p.locator("#parts input").last().uncheck();
     await p.waitForFunction("!busy && !document.getElementById('savePrint').disabled");
     assert.match(await p.innerText("#printNext"),/save your STL/);
+    await p.selectOption("#printer","mini");
+    await p.selectOption("#sliceApp","orca");
+    const prefs=p.waitForRequest(r=>r.url().endsWith("/effects")&&r.postDataJSON().labs.defaultPrinter==="mini");
+    await p.click("#makeDefault");
+    assert.equal((await prefs).postDataJSON().labs.defaultSlicer,"orca");
+    assert.match(await p.innerText("#bedSize"),/180 × 180 × 180/);
+    await p.route("**/export",r=>r.fulfill({json:{saved:"Example.stl"}}));
+    const exporting=p.waitForRequest(r=>r.url().endsWith("/export"));
+    await p.click("#savePrint");
+    assert.deepEqual((await exporting).postDataJSON().buildVolume,[180,180,180]);
     await p.screenshot({path:"Final.png"});
+    const launch=p.waitForRequest(r=>r.url().endsWith("/slicer"));
+    await p.click("#slicer");
+    assert.equal((await launch).postDataJSON().app,"orca");
+    assert.deepEqual(errors,[]);
     await p.click("#returnDesign");await p.waitForSelector("#chat");
     await p.evaluate(()=>{
       anchor=[1,2,3];extraPoints=[[4,5,6],[7,8,9]];pointButtons();
@@ -317,5 +346,6 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await p.waitForFunction(()=>document.getElementById("speechText").value==="Automatic");
     assert.equal(await p.inputValue("#briefText"),"Manual instructions");
     assert(await p.isEnabled("#draftBrief"));
+    assert.deepEqual(errors,[]);
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
