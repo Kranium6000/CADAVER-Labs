@@ -132,12 +132,43 @@ class Updates {
         if(actual!=expected) {File.Delete(file); throw new InvalidDataException("Installer checksum mismatch.");}
         ready=true; status="Downloaded and verified";
     }
+    internal static bool SameInstallation(string path, string folder) {
+        string exe=Path.GetFileName(path);
+        if(!String.Equals(exe,"cadaver.exe",StringComparison.OrdinalIgnoreCase) &&
+           !String.Equals(exe,"Window.exe",StringComparison.OrdinalIgnoreCase)) return false;
+        return String.Equals(Path.GetFullPath(path),Path.GetFullPath(Path.Combine(folder,exe)),StringComparison.OrdinalIgnoreCase);
+    }
+    string OtherInstance() {
+        int self=Process.GetCurrentProcess().Id;
+        string found=null;
+        foreach(string name in new[]{"cadaver","Window"}) {
+            foreach(var p in Process.GetProcessesByName(name)) using(p) {
+                if(p.Id==self || p.Id==parent || found!=null) continue;
+                try {
+                    string path=p.MainModule.FileName;
+                    if(SameInstallation(path,AppDomain.CurrentDomain.BaseDirectory) && !p.HasExited)
+                        found=Path.GetFileName(path)+" (PID "+p.Id+")";
+                } catch(InvalidOperationException) {
+                    // Process exited while enumerating.
+                } catch(System.ComponentModel.Win32Exception) {
+                    // An inaccessible process cannot be attributed to this installation by name.
+                }
+            }
+        }
+        return found;
+    }
     async Task Install() {
         running=true; Send();
         try {
             if(!ready) await Download();
             if(form.IsDisposed) return;
-            if(Process.GetProcessesByName("cadaver").Any(p=>p.Id!=parent)) throw new Exception("Close all other CADAVER and CADAVER LABS windows first.");
+            string other=OtherInstance();
+            if(other!=null) {
+                await Task.Delay(3000);
+                if(form.IsDisposed)return;
+                other=OtherInstance();
+                if(other!=null)throw new Exception("Another CADAVER Labs instance is running · "+other+". Close that instance, keep this window open and retry.");
+            }
             string helper=Path.Combine(folder,"Restart.exe");
             File.Copy(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Restart.exe"),helper,true);
             var result=await web.ExecuteScriptAsync("window.cadaverCheckpoint || ''");

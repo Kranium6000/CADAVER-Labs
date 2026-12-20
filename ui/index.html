@@ -399,7 +399,9 @@ body.intake :is(#dims,#view,#chat,aside,#resizePanel,#edit,#tool,#export,#chatTo
 #chat h2{font-size:17px}
 #chat #layout{display:inline-block}
 #checkSummary{max-height:140px;overflow:auto}
-header{overflow-x:auto}header>*{flex-shrink:0}
+header{overflow-x:auto;overflow-y:hidden;min-width:0}
+header .portrait{height:100%;display:flex;align-items:center}
+header .portrait img{transform:translateX(-5px)}header>*{flex-shrink:0}
 @media(max-width:850px){#workflow .columns{grid-template-columns:1fr}#steps{gap:2px}}
 /* Guided project workflow */
 body{grid-template-rows:68px 58px minmax(0,1fr) 36px}

@@ -4,6 +4,12 @@ using System.Web.Script.Serialization;
 class UpdateTest {
     static void Check(bool ok) { if(!ok) throw new Exception("Update assertion failed"); }
     static void Main() {
+        string labs=@"C:\Apps\CADAVER-Lab\";
+        Check(Updates.SameInstallation(@"C:\Apps\CADAVER-Lab\cadaver.exe",labs));
+        Check(Updates.SameInstallation(@"C:\Apps\cadaver-lab\Window.exe",labs));
+        Check(!Updates.SameInstallation(@"C:\Apps\CADAVER\cadaver.exe",labs));
+        Check(!Updates.SameInstallation(@"C:\Apps\Other\Window.exe",labs));
+        Check(!Updates.SameInstallation(@"C:\Apps\CADAVER-Lab\other.exe",labs));
         var data = new JavaScriptSerializer().Deserialize<Updates.Release[]>(
             "[{\"tag_name\":\"v1.1.0-beta.2\",\"prerelease\":true},{\"tag_name\":\"v9.0.0\",\"draft\":true},{\"tag_name\":\"v1.0.10\"},{\"tag_name\":\"v1.0.2\"}]");
         Check(Updates.Choose(data,"v1.0.1",false).tag_name=="v1.0.10");

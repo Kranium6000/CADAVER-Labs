@@ -2332,7 +2332,7 @@ async function requestRevision(demo,fromReview=false){
     if(!demo)showAccount(true);
     $("modelPhase").textContent="Saving model…";
     labRows.push(row);
-    if(!demo&&!fromReview&&row.code.trim()===request.code.trim()){
+    if(!demo&&!fromReview&&row.code.replace(/\r\n?/g,"\n").trim()===request.code.replace(/\r\n?/g,"\n").trim()){
       populate();
       sendStatus("blocked","Codex returned identical code. Your message is still here. Review the reply above.");
       return;

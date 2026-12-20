@@ -61,7 +61,7 @@ fn take_stop(stops: &Stops, window: &str, ticket: &str) -> bool {
     false
 }
 
-fn preview_output(c: &mut Command, stop: impl Fn() -> bool) -> Result<std::process::Output> {
+fn preview_output(c: &mut Command, mut stop: impl FnMut() -> bool) -> Result<std::process::Output> {
     use std::process::Stdio;
     if stop() { return Err("Preview superseded".into()); }
     let mut child = c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn()?;
@@ -93,6 +93,7 @@ fn preview_output(c: &mut Command, stop: impl Fn() -> bool) -> Result<std::proce
 }
 
 struct Project {
+    native: Option<std::process::Child>,
     stops: Stops,
     window: String,
     path: PathBuf,
@@ -288,7 +289,10 @@ impl Project {
                 c.arg(&src);
                 let output = if route == "render" {
                     let ticket = v["ticket"].as_str().unwrap_or("");
-                    preview_output(&mut c, || take_stop(&self.stops, &self.window, ticket))
+                    preview_output(&mut c, || {
+                        take_stop(&self.stops, &self.window, ticket)
+                            || self.native.as_mut().is_some_and(|host| matches!(host.try_wait(), Ok(Some(_))))
+                    })
                 } else {
                     c.output().map_err(Into::into)
                 };
@@ -392,6 +396,7 @@ fn main() -> Result<()> {
         .map(PathBuf::from)
         .unwrap_or_default();
     let mut project = Project {
+        native: None,
         stops: Stops::default(),
         window: String::new(),
         path: if path.as_os_str().is_empty(){path}else{std::path::absolute(path)?},
@@ -453,7 +458,7 @@ fn main() -> Result<()> {
     let host = server.server_addr().to_string();
     let token = nonce();
     let url = format!("http://{host}/#{token}");
-    let mut native = if cfg!(windows) {
+    project.native = if cfg!(windows) {
         command(home().join("Window.exe"))
             .arg(&url)
             .arg(env!("CARGO_PKG_VERSION"))
@@ -487,18 +492,18 @@ fn main() -> Result<()> {
             } else if send.send(req).is_err() { break; }
         }
     });
-    let mut fallback = cfg!(windows) && native.is_none();
+    let mut fallback = cfg!(windows) && project.native.is_none();
     let mut last = Instant::now();
     let mut windows = std::collections::HashSet::<String>::new();
     let mut closing: Option<Instant> = None;
     let (closed, events) = std::sync::mpsc::channel::<String>();
     while !windows.is_empty() || last.elapsed().as_secs() < 180 {
-        if let Some(window) = native.as_mut() {
+        if let Some(window) = project.native.as_mut() {
             if let Some(status) = window.try_wait()? {
                 if status.success() || !windows.is_empty() {
                     break;
                 }
-                native = None;
+                project.native = None;
                 fallback = true;
             }
         }

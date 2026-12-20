@@ -35,6 +35,10 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await p.waitForFunction("!!previousFull && !busy");
     await p.waitForFunction(()=>document.querySelector("#projectList img")?.src.startsWith("data:image/jpeg;base64,/9j/"));
     assert(thumbnail.length>1000);
+    for(const width of [780,1500]){
+      await p.setViewportSize({width,height:920});
+      assert(await p.locator("header").evaluate(el=>el.scrollHeight<=el.clientHeight),"Vertical toolbar overflow");
+    }
     assert.equal(await p.innerText("#accountMenu"),"•••");
     assert.equal(await p.locator("#accountSlot,#accountBar,#login,#verify").count(),0);
     await p.click("#accountMenu");

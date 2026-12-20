@@ -1,1 +1,2 @@
 Design now previews the next Codex request and shows send status beside the button. Blocked requests, errors and unchanged code keep your draft. Check the original or a saved version in Version History.
+The toolbar fits its row. Closing Labs interrupts pending preview rendering. The updater checks only other instances from this installation and reports the blocking PID. The window host exits if its backend closes.

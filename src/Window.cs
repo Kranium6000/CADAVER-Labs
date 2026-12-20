@@ -4,6 +4,8 @@ using System.Drawing;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.WinForms;
 
+[assembly: System.Reflection.AssemblyTitle("CADAVER Labs Window")]
+[assembly: System.Reflection.AssemblyProduct("CADAVER Labs")]
 static class Window {
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool SetProcessDPIAware();
@@ -45,7 +47,16 @@ static class Window {
                     if (!form.IsDisposed) { failed = true; form.Close(); }
                 }
             };
-            Application.Run(form);
+            // The UI cannot serve a project once its local backend exits.
+            System.Diagnostics.Process backend;
+            try { backend=System.Diagnostics.Process.GetProcessById(int.Parse(args[2])); }
+            catch(ArgumentException) { return 1; }
+            using(backend)
+                using(var monitor=new Timer { Interval=1500 }) {
+                    monitor.Tick+=delegate { if(backend.HasExited) { monitor.Stop(); form.Close(); } };
+                    monitor.Start();
+                    Application.Run(form);
+                }
         }
         return failed ? 1 : 0;
     }
