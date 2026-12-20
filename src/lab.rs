@@ -126,11 +126,15 @@ impl ServerProcess {
     }
 }
 
-fn folder(path:&std::path::Path)->Result<PathBuf>{
+pub(super) fn project_dir(path:&std::path::Path)->Result<PathBuf>{
     let mut hash=std::collections::hash_map::DefaultHasher::new();
     use std::hash::Hash;
     path.canonicalize()?.hash(&mut hash);
     let p=root().join("projects").join(format!("{:016x}",hash.finish()));
+    Ok(p)
+}
+fn folder(path:&std::path::Path)->Result<PathBuf>{
+    let p=project_dir(path)?;
     fs::create_dir_all(&p)?;
     Ok(p)
 }
@@ -166,6 +170,7 @@ pub fn run(path:PathBuf,route:&str,v:Value)->Result<Vec<u8>>{
         let path=dir.join("workflow.state");
         if let Some(data)=v.get("data"){
             let bytes=serde_json::to_vec(data)?;
+            if fs::read(&path).ok().as_ref()==Some(&bytes){return Ok(bytes);}
             if bytes.len()>128000{return Err("Project notes too large".into());}
             let tmp=dir.join(nonce());
             fs::write(&tmp,bytes)?;

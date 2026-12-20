@@ -120,10 +120,30 @@ fn recent_projects(current: Option<&PathBuf>) -> Vec<PathBuf> {
     }
     list
 }
+fn project_card(p:&PathBuf) -> Value {
+    let dir=lab::project_dir(p).ok();
+    let mut files=vec![p.clone(),p.with_extension("cadaver.json")];
+    let mut image=None;
+    if let Some(dir)=dir {
+        let thumb=dir.join("preview.jpg.txt");
+        if let Ok(entries)=fs::read_dir(&dir) {
+            for entry in entries.flatten() {
+                let file=entry.path();
+                if matches!(file.extension().and_then(|e|e.to_str()),Some("json"|"photo"|"state")) {
+                    files.push(file);
+                }
+            }
+        }
+        if fs::metadata(&thumb).is_ok_and(|m|m.len()<=80000) {
+            image=fs::read_to_string(thumb).ok().filter(|s|s.starts_with("data:image/jpeg;base64,/9j/"));
+        }
+    }
+    let edited=files.iter().filter_map(|f|fs::metadata(f).ok()?.modified().ok()).max()
+        .and_then(|t|t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d|d.as_millis() as u64);
+    json!({"id":p,"name":p.file_stem().unwrap_or_default().to_string_lossy(),"image":image,"edited":edited})
+}
 fn project_list(current: Option<&PathBuf>) -> Value {
-    Value::Array(recent_projects(current).iter().map(|p|json!({
-        "id":p,"name":p.file_stem().unwrap_or_default().to_string_lossy()
-    })).collect())
+    Value::Array(recent_projects(current).iter().map(project_card).collect())
 }
 impl Project {
     fn side(&self) -> PathBuf {
@@ -136,6 +156,22 @@ impl Project {
     fn api(&mut self, route: &str, v: Value) -> Result<Vec<u8>> {
         let swedish=v["uiLanguage"]=="sv";
         match route {
+            "thumbnail" => {
+                if self.path.as_os_str().is_empty() || v["id"].as_str()!=self.path.to_str(){
+                    return Err("Project changed".into());
+                }
+                let data=v["image"].as_str().ok_or("Missing preview")?;
+                if data.len()>80000 || !data.starts_with("data:image/jpeg;base64,/9j/") ||
+                    !data[23..].bytes().all(|c|c.is_ascii_alphanumeric() || b"+/=".contains(&c)){
+                    return Err("Invalid preview".into());
+                }
+                let dir=lab::project_dir(&self.path)?;
+                fs::create_dir_all(&dir)?;
+                let tmp=dir.join(nonce());
+                fs::write(&tmp,data)?;
+                fs::rename(tmp,dir.join("preview.jpg.txt"))?;
+                Ok(b"{}".to_vec())
+            }
             "locale" => {
                 let mode = v["mode"].as_str().unwrap_or("");
                 if !matches!(mode, "system" | "en" | "sv") { return Err("Invalid language".into()); }
@@ -203,7 +239,7 @@ impl Project {
                 self.path = p;
                 self.last = None;
                 Ok(serde_json::to_vec(
-                    &json!({"locale":fs::read_to_string(effects_path().with_file_name("language.txt")).unwrap_or_default(),"welcome":false,"projects":project_list(Some(&self.path)),"effects":effects,"name":self.path.file_stem().unwrap().to_string_lossy(),"code":code,"resume":self.resume.take(),"revision":self.revision()?,"variants":presets}),
+                    &json!({"locale":fs::read_to_string(effects_path().with_file_name("language.txt")).unwrap_or_default(),"welcome":false,"id":self.path,"projects":project_list(Some(&self.path)),"effects":effects,"name":self.path.file_stem().unwrap().to_string_lossy(),"code":code,"resume":self.resume.take(),"revision":self.revision()?,"variants":presets}),
                 )?)
             }
             "first-source" => {

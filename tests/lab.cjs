@@ -7,12 +7,14 @@ const fs=require("fs"), assert=require("node:assert/strict");
     const ico=fs.readFileSync("CADAVER.ico");
     const code=fs.readFileSync("Tray.scad","utf8");
     const rows=[];
+    let thumbnail;
     p.on("pageerror",console.error);
     await p.route("http://127.0.0.1/**",route=>{
       const r=route.request(), key=new URL(r.url()).pathname.slice(1);
       if(["","i18n.js","app.js","flow.js","three.js","qr.js","peerjs.min.js","direct.js","capture.html"].includes(key)) return route.fulfill({path:"ui/"+(key==="three.js"?"three.min.js":key||"index.html")});
       if(key==="portrait.png") return route.fulfill({contentType:"image/png",body:ico.subarray(ico.readUInt32LE(18),ico.readUInt32LE(18)+ico.readUInt32LE(14))});
-      if(key==="init") return route.fulfill({json:{name:"Tray",code,variants:{}}});
+      if(key==="init") return route.fulfill({json:{id:"test",projects:[{id:"test",name:"Sample"}],name:"Tray",code,variants:{}}});
+      if(key==="thumbnail"){thumbnail=r.postDataJSON().image;return route.fulfill({json:{}});}
       if(key==="lab-photos") return route.fulfill({json:[]});
       if(key==="lab-history") return route.fulfill({json:rows});
       if(key==="lab-demo") {
@@ -24,6 +26,8 @@ const fs=require("fs"), assert=require("node:assert/strict");
     });
     await p.goto("http://127.0.0.1/");
     await p.waitForFunction("!!previousFull && !busy");
+    await p.waitForFunction(()=>document.querySelector("#projectList img")?.src.startsWith("data:image/jpeg;base64,/9j/"));
+    assert(thumbnail.length>1000);
     await p.evaluate(()=>{
       Locale.sample("Jag vill ha en mindre låda");
       Locale.sample("Jag vill ha en mindre låda");
@@ -104,7 +108,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
       $("color").value="#8fbccc";$("finish").selectedIndex=2;style();
       if(!fibres.material.color.equals(mesh.material.color)||fibres.material.metalness!==mesh.material.metalness||fibres.material.roughness!==mesh.material.roughness)throw Error("Frizz material mismatch");
     });
-    const home={welcome:true,name:"",code:"// CADAVER LABS blank project",variants:{},projects:[{name:"Handle",id:"Handle.scad"}]};
+    const home={welcome:true,name:"",code:"// CADAVER LABS blank project",variants:{},projects:[{name:"Handle",id:"Handle.scad",edited:1700000000000},{name:"Organizer",id:"Organizer.scad",image:thumbnail,edited:1750000000000}]};
     await p.route("http://127.0.0.1/home",r=>r.fulfill({json:home}));
     await p.route("http://127.0.0.1/new",r=>r.fulfill({json:{name:"Sample",code:"// CADAVER LABS blank project",variants:{}}}));
     await p.route("http://127.0.0.1/lab-history",r=>r.fulfill({json:[]}));
@@ -126,7 +130,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await p.fill("#projectTitle","Sample");
     await p.fill("#briefInput","A tray with a lid");
     assert.equal(await p.inputValue("#projectTitle"),"Sample");
-    assert.equal(await p.innerText("#projectList"),"Handle");
+    assert.equal(await p.locator("#projectList strong").first().innerText(),"Organizer");
     const creation=p.waitForRequest(r=>r.url().endsWith("/new"));
     await p.screenshot({path:"Brief.png"});
     await p.click("#continueBrief");
@@ -185,9 +189,11 @@ const fs=require("fs"), assert=require("node:assert/strict");
       assert(rail.x+rail.width<form.x && form.width>350 && form.height<250,"Project sidebar overlaps Brief");
       assert(await p.locator("#continueBrief").evaluate(el=>el.getBoundingClientRect().bottom<innerHeight));
     }
+    await p.waitForFunction(()=>document.querySelector("#projectList img")?.naturalWidth===160);
+    assert.equal(await p.locator("#projectList time").count(),2);
     await p.screenshot({path:"Start.png"});
     const reopening=p.waitForRequest(r=>r.url().endsWith("/recent"));
-    await p.click("#projectList button");
+    await p.locator("#projectList button").last().click();
     assert.equal((await reopening).postDataJSON().id,"Handle.scad");
     await p.waitForSelector("#refs");
     assert.equal(await p.textContent("#description"),"A saved brief");

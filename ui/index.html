@@ -468,7 +468,12 @@ body.intake #updates,body.final #updates{margin-left:auto}
 #projectRail h2{margin-bottom:16px}
 #projectRail button{display:block;width:100%;text-align:left;overflow-wrap:anywhere;margin:4px 0;padding:10px}
 #projectList{max-height:52vh;overflow:auto}
-#projectList button{background:transparent;border-color:transparent}
+#projectList button{display:flex;align-items:center;gap:10px;padding:7px;background:transparent;border-color:transparent}
+#projectList span{flex:none;width:clamp(38px,4vw,56px);aspect-ratio:1;display:grid;place-items:center;background:#242325;border-radius:6px;color:#c0a99b;font-size:24px;overflow:hidden}
+#projectList img{width:100%;height:100%;object-fit:cover}
+#projectList div{min-width:0}
+#projectList strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+#projectList time{display:block;font-size:12px;line-height:1.4;color:#bbb3a9;margin-top:3px}
 #projectList button:hover,#projectList button[aria-current=true]{background:#302624;border-color:#694038}
 #projectTitle{box-sizing:border-box;width:100%;font-size:18px;padding:12px;margin:6px 0 16px;background:#202021;color:#fff0dc;border:1px solid #494949;border-radius:6px}
 #briefForm{min-width:0}

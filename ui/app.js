@@ -1333,6 +1333,51 @@ function feedback(state, detail) {
   if (state === "Updated")
     dismiss = setTimeout(() => (badge.hidden = true), 850);
 }
+// Render only the committed geometry, without viewport effects or the build plate.
+function projectImage(g){
+ const side=160, target=new T.WebGLRenderTarget(side,side), old=renderer.getRenderTarget();
+ const scene=new T.Scene(), material=new T.MeshStandardMaterial({color:0xecd5b7,roughness:.8,side:T.DoubleSide});
+ try{
+   target.texture.colorSpace=T.SRGBColorSpace;
+   scene.background=new T.Color(0x242325);
+   const center=g.boundingBox.getCenter(new V()), radius=Math.max(.001,g.boundingBox.getSize(new V()).length()/2);
+   const camera=new T.OrthographicCamera(-1,1,1,-1,.01*radius,8*radius);
+   camera.up.set(0,0,1);
+   camera.position.copy(center).addScaledVector(new V(1,-1.45,1.15).normalize(),3*radius);
+   camera.lookAt(center);camera.updateMatrixWorld();
+   const bounds=g.boundingBox.clone().applyMatrix4(camera.matrixWorldInverse);
+   const extent=Math.max(bounds.max.x,bounds.max.y)*1.09;
+   camera.left=camera.bottom=-extent;camera.top=camera.right=extent;camera.updateProjectionMatrix();
+   const light=new T.DirectionalLight(0xfff7ef,2.5);
+   light.position.set(-2,-4,6);
+   scene.add(new T.Mesh(g,material),new T.AmbientLight(0xffeeee,1.1),light);
+   const pixels=new Uint8Array(side*side*4);
+   renderer.setRenderTarget(target);renderer.render(scene,camera);
+   renderer.readRenderTargetPixels(target,0,0,side,side,pixels);
+   const canvas=document.createElement("canvas");canvas.width=canvas.height=side;
+   const ctx=canvas.getContext("2d"),image=ctx.createImageData(side,side);
+   for(let y=0;y<side;y++)image.data.set(pixels.subarray(y*side*4,(y+1)*side*4),(side-1-y)*side*4);
+   ctx.putImageData(image,0,0);
+   return canvas.toDataURL("image/jpeg",.87);
+ }finally{renderer.setRenderTarget(old);material.dispose();target.dispose();}
+}
+let thumbnailTimer;
+function queueThumbnail(doc,g){
+ clearTimeout(thumbnailTimer);
+ if(!doc.id||!g)return;
+ const item=doc.projects?.find(p=>p.id===doc.id);
+ if(!item)return;
+ thumbnailTimer=setTimeout(async()=>{
+   if(doc!==project||g!==previousFull||difference||busy)return;
+   try{
+     const image=projectImage(g);
+     if(item.image===image)return;
+     await api("thumbnail",{id:doc.id,image});
+     item.image=image;
+     if(project===doc)renderProjects();
+   }catch(e){console.warn("Project thumbnail unavailable",e);}
+ },350);
+}
 function preview(draft = false, detail) {
   cancelTests();
   stopMotion?.();
@@ -1413,6 +1458,7 @@ async function run() {
       if (epoch === generation) {
         if (id === version) clearPending();
         display(buf, reset, null, draft);
+        if(!draft&&id===version)queueThumbnail(project,previousFull);
         if(cameraAfterUpdate) {
           const c=cameraAfterUpdate;
           cameraAfterUpdate=null;

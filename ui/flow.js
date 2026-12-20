@@ -152,19 +152,38 @@ function setStage(i){
  requestAnimationFrame(draw);
 }
 new MutationObserver(()=>{$("printStats").textContent=$("analysis").textContent;}).observe($("analysis"),{childList:true});
+function renderProjects(){
+ const list=$("projectList"),scroll=list.scrollTop;
+ list.replaceChildren();
+ const items=[...(project?.projects||[])].sort((a,b)=>(b.edited||0)-(a.edited||0));
+ $("noProjects").hidden=!!items.length;
+ const format=new Intl.DateTimeFormat(Locale.language==="sv"?"sv-SE":"en-GB",{dateStyle:"medium",timeStyle:"short"});
+ for(const item of items){
+   const b=add(list,"button");b.title=item.id;
+   if(item.id===project.id)b.setAttribute("aria-current","true");
+   const icon=add(b,"span","◇");
+   if(item.image?.startsWith("data:image/jpeg;base64,")){
+     const img=new Image();img.alt="";img.loading="lazy";
+     img.onerror=()=>icon.textContent="◇";img.src=item.image;icon.replaceChildren(img);
+   }
+   const details=add(b,"div");
+   add(details,"strong",item.name);
+   if(item.edited){
+     const time=add(details,"time",format.format(item.edited));
+     time.dateTime=new Date(item.edited).toISOString();
+     time.title=(Locale.language==="sv"?"Senast ändrad":"Last edited")+" · "+time.textContent;
+   }
+   b.onclick=()=>fileAction(()=>load("recent",{id:item.id}));
+ }
+ list.scrollTop=scroll;
+}
+new MutationObserver(renderProjects).observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
 async function openFlow(route){
  welcome=!!project.welcome;
  flow=welcome?{}:await api("lab-flow");
  customTitle=false;
  $("projectTitle").value="";
- const list=$("projectList");list.replaceChildren();
- $("noProjects").hidden=!!project.projects?.length;
- for(const [i,item] of (project.projects||[]).entries()){
-   const button=add(list,"button",item.name);
-   button.title=item.id;
-   if(!welcome&&i===0)button.setAttribute("aria-current","true");
-   button.onclick=()=>fileAction(()=>load("recent",{id:item.id}));
- }
+ renderProjects();
  $("briefInput").value=welcome?"":flow.brief||"";
  $("refNotes").value=flow.notes||"";$("reviewStatus").textContent="";
  $("material").value=flow.material||"PLA";$("layer").value=flow.layer||"0.20 mm";
