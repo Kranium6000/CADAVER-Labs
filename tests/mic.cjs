@@ -5,13 +5,19 @@ const {chromium}=require("playwright-core"),assert=require("node:assert/strict")
   const p=await b.newPage();
   p.setDefaultTimeout(9000);
   p.on("pageerror",e=>console.error(e.message));
-  await p.route("https://capture.test/**",r=>{
-   const name=new URL(r.request().url()).pathname.slice(1);
-   if(name==="direct.js")return r.fulfill({contentType:"text/javascript",body:'window.Direct={phone:(id,status)=>{status("Connected");return async(t,b)=>{window.result=await b.arrayBuffer();return {ok:true}}}}'});
-   if(name==="peerjs.min.js")return r.fulfill({contentType:"text/javascript",body:" "});
-   return r.fulfill({path:name?"ui/"+name:"public/index.html",contentType:name?"text/javascript":"text/html"});
+  const fs=require("node:fs");
+  const server=require("node:http").createServer((req,res)=>{
+   const name=req.url.slice(1);
+   res.setHeader("Content-Type",name?"text/javascript":"text/html");
+   if(name==="direct.js")return res.end('window.Direct={phone:(id,status)=>{status("Connected");return async(t,b)=>{window.result=await b.arrayBuffer();return {ok:true}}}}');
+   if(["record.js","mic.js"].includes(name))return res.end(fs.readFileSync("ui/"+name));
+   if(name)return res.end(" ");
+   res.end(fs.readFileSync("public/index.html","utf8").replace('location.protocol==="https:"','true'));
   });
-  await p.goto("https://capture.test/");
+  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));server.unref();
+  p.on("console",m=>console.log(m.text().slice(0,200)));
+  await p.goto("http://127.0.0.1:"+server.address().port+"/");
+  await p.evaluate(()=>new MutationObserver(()=>console.log(document.querySelector("#status").textContent)).observe(document.querySelector("#status"),{childList:true}));
   await p.click("#videos button");
   await p.click("#begin");
   await p.waitForTimeout(2400);

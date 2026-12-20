@@ -124,7 +124,7 @@
     if(t>3&&t-s.count/16000>2)return fail(s,"Microphone stream interrupted.");
     if(t>=300)stop(s);
    },250);
-  }catch(e){fail(s,"Camera or microphone unavailable ("+e.name+").");}
+  }catch(e){fail(s,"Camera or microphone unavailable ("+e.name+" · "+e.message+").");}
  };
  begin.onclick=()=>{
   const s=session;if(!s)return;
