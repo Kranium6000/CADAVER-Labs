@@ -548,7 +548,7 @@ header #approve{background:#bc3027;border-color:#e24c42;color:#fff0d6}
 }
 /* Let the dark grid fall into the header without losing the red artwork. */
 header{isolation:isolate}
-.portrait{mix-blend-mode:screen}
+.portrait{mix-blend-mode:screen;mask-image:radial-gradient(ellipse 66% 64% at 51% 50%,black 65%,transparent 100%)}
 header #settingsButton svg{display:inline-block;vertical-align:middle;margin-right:6px}
 @media(max-width:1400px){#settingsButton span{display:none}header #settingsButton svg{margin:0}}
 @media(max-width:860px){header #settingsButton{order:-1}}
@@ -563,6 +563,17 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
 #prefPages h3{margin:6px 0 18px;font-size:19px}
 #prefPages .row,.setting{padding:10px 0;border-bottom:1px solid #353538;flex-wrap:wrap}
 #appearance .row{justify-content:space-between}
+#appearance #grid{order:1}
+#appearance #color{padding:2px;height:30px}
+#settings[data-preview=true]{margin:auto 2vw auto auto;width:min(590px,94vw)}
+#settings[data-preview=true]::backdrop{background:#08080b33}
+#settings[data-preview=true] .prefLayout{grid-template-columns:130px minmax(0,1fr)}
+#settings #fxPanel summary{cursor:pointer}
+#settings #fxPanel .fxFlags label{display:flex;align-items:center}
+#finishPanel #launchStatus{overflow-wrap:anywhere}
+#finishPanel #launchSlot:not(:empty){position:sticky;bottom:0;background:#1b1b1d}
+#finishPanel label.setting{margin:6px 0}
+#finishPanel h2{margin:6px 0}
 .labDialog p,#bedSize,#launchStatus,#printSaved{color:#c8bfb4;line-height:1.55;overflow-wrap:anywhere}
 .axes{display:flex;gap:12px}.axes input{width:100%;margin-top:5px}
 #prefStatus,#configStatus{color:#ffb19b}

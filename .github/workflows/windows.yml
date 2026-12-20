@@ -69,6 +69,7 @@ jobs:
             Tour.png
             Capture.png
             Frizz.png
+            Bone.png
       - shell: pwsh
         run: |
           cargo test --locked

@@ -118,6 +118,31 @@ const floor = new T.Mesh(
   new T.ShadowMaterial({ opacity: 0.32, depthWrite: false, dithering:true }),
 );
 floor.receiveShadow = true;
+// Filter depth comparisons around texel centres with continuous weights.
+// This keeps the penumbra smooth even at high magnification.
+const shadowKernel=T.ShaderChunk.shadowmap_pars_fragment.replace(
+ /#if defined\( SHADOWMAP_TYPE_PCF \)[\s\S]*?#elif defined\( SHADOWMAP_TYPE_PCF_SOFT \)/,
+ `#if defined( SHADOWMAP_TYPE_PCF )
+    vec2 sampleCell=shadowCoord.xy*shadowMapSize;
+    vec2 origin=floor(sampleCell)+0.5;
+    float sumWeight=0.0;
+    shadow=0.0;
+    for(int sy=-2;sy<=2;sy++){
+      for(int sx=-2;sx<=2;sx++){
+        vec2 tap=origin+vec2(float(sx),float(sy));
+        vec2 delta=tap-sampleCell;
+        float weight=max(0.0,1.0-dot(delta,delta)/6.25);
+        weight*=weight;
+        shadow+=weight*texture2DCompare(shadowMap,tap/shadowMapSize,shadowCoord.z);
+        sumWeight+=weight;
+      }
+    }
+    shadow/=max(sumWeight,0.001);
+  #elif defined( SHADOWMAP_TYPE_PCF_SOFT )`);
+function softenShadow(shader){
+  shader.fragmentShader=shader.fragmentShader.replace("#include <shadowmap_pars_fragment>",shadowKernel);
+}
+floor.material.onBeforeCompile=softenShadow;
 const rimLight=new T.DirectionalLight(0xffe6c9,1.12);
 rimLight.position.set(1,1.6,1);
 const skyLight=new T.HemisphereLight(0xfff6e8,0x927c77,1.25);
@@ -463,6 +488,7 @@ $("measure").onclick = () => {
 // fades detail below pixel size. Nothing here changes the exported triangles.
 const grainAmount={value:.65};
 function boneSurface(shader){
+  softenShadow(shader);
   shader.uniforms.grainAmount=grainAmount;
   shader.vertexShader="varying vec3 boneP;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\n boneP=position;");
   shader.fragmentShader=`
@@ -482,8 +508,10 @@ function boneSurface(shader){
     float footprint=length(fwidth(boneP));
     float vein=boneNoise(boneP*vec3(.38,.4,.105));
     float fibre=(boneNoise(boneP*vec3(3.1,3.1,.64)+vein)-.5)*(1.-smoothstep(.1,.65,footprint));
-    float pits=smoothstep(.68,.92,boneNoise(boneP*6.8))*(1.-smoothstep(.05,.3,footprint));
-    float relief=grainAmount*(fibre*.15-pits*.34);
+    vec3 grainP=mat3(.8,.6,0.,-.48,.64,.6,.36,-.48,.8)*boneP;
+    float pores=.65*boneNoise(grainP*7.1+fibre)+.35*boneNoise(grainP.yzx*12.7);
+    float pits=smoothstep(.61,.91,pores)*(1.-smoothstep(.045,.25,footprint));
+    float relief=grainAmount*(fibre*.105-pits*.19);
     diffuseColor.rgb*=1.+grainAmount*(vein-.5)*vec3(.09,.14,.21)+relief;
   `).replace("#include <normal_fragment_maps>",`
     #include <normal_fragment_maps>
@@ -491,9 +519,11 @@ function boneSurface(shader){
     vec3 rx=cross(gy,normal),ry=cross(normal,gx);
     float detBone=dot(gx,rx);
     vec3 slope=(dFdx(relief)*rx+dFdy(relief)*ry)*sign(detBone)/max(abs(detBone),.0000001);
-    normal=normalize(normal-.068*slope);
+    normal=normalize(normal-.044*slope);
   `).replace("#include <opaque_fragment>",`
     outgoingLight+=diffuseColor.rgb*vec3(.14,.08,.04)*pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
+    vec3 high=max(outgoingLight-vec3(.69),vec3(0.));
+    outgoingLight=min(outgoingLight,vec3(.69))+high/(1.+high*3.23);
     #include <opaque_fragment>`);
 }
 function style() {
@@ -502,7 +532,7 @@ function style() {
   m.vertexColors = mesh.userData.diff || $("over").checked;
   m.color.set(m.vertexColors ? "white" : $("color").value);
   const bone=$("finish").selectedIndex===3&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked;
-  m.onBeforeCompile=bone?boneSurface:T.Material.prototype.onBeforeCompile;
+  m.onBeforeCompile=bone?boneSurface:softenShadow;
   grainAmount.value=+$("grain").value/100;
   m.dithering=true;
   m.roughness = [0.83,0.38,0.3,.68][$("finish").selectedIndex];
@@ -1947,7 +1977,7 @@ async function load(route,options={}) {
 }
 async function fileAction(action) {
   cancelTests();
-  const buttons = ["open", "newProject", "export", "slicer"].map($);
+  const buttons = ["open", "newProject", "export", "slicer","printer","sliceApp","settingsButton","printSetup"].map($);
   if (buttons.some((b) => b.disabled)) return;
   buttons.forEach((b) => (b.disabled = true));
   try {
@@ -2001,7 +2031,7 @@ async function exportModel() {
     };
     let r = await api("export", payload);
     if (r.warning) {
-      if (!confirm(r.warning + " Export anyway?")) return msg("Cancelled");
+      if (!confirm(r.warning + " "+Locale.translate("Export anyway?"))) return msg("Cancelled");
       r = await api("export", { ...payload, accept: true });
     }
     msg("Saved " + r.saved);

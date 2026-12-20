@@ -1,1 +1,2 @@
 Bone finish with filtered pores, warm rim light, softer shadows and translucent fibres. Settings collects language, appearance, effects, printer and slicer defaults. Try the illustrated four-step tour from Brief or Settings. Final Form checks the selected build volume and opens your last exported STL in the configured slicer. Printer settings in the slicer remain separate.
+Refined pore detail and continuously weighted shadows. Appearance settings sit beside the model for live preview.

@@ -63,6 +63,7 @@ function updateFit(){
  fit.textContent=(over.length?Locale.translate("Too large on")+" "+over.join(", "):Locale.translate("Within build volume"))+" · "+printBounds.map(n=>+n.toFixed(2)).join(" × ")+" mm";
 }
 function choosePage(index){
+ $("settings").dataset.preview=String(index>=2&&stageIndex===2);
  Array.from($("prefPages").children).forEach((el,i)=>el.hidden=i!==index);
  Array.from($("prefNav").children).forEach((el,i)=>el.setAttribute("aria-current",String(i===index)));
  $("prefPages").scrollTop=0;
@@ -79,7 +80,7 @@ function openPrefs(index){
 $("settingsButton").onclick=()=>openPrefs(0);
 $("printSetup").onclick=()=>openPrefs(1);
 $("prefsClose").onclick=()=>$("settings").close();
-$("settings").onclose=()=>{cancelTests();storeEffects();};
+$("settings").onclose=()=>{cancelTests();saveEffectsNow();};
 $("settings").oninput=e=>{
  const id=e.target.id;
  if(!prefIds.includes(id))return;
@@ -236,7 +237,7 @@ function answersState(){
 function printState(){
  const exported=!$("slicer").hidden;
  const count=parts.length?parts.filter(p=>p.checked).length:1;
- $("slicer").textContent=Locale.translate("Open in slicer")+" · "+$("sliceApp").selectedOptions[0].textContent;
+ $("slicer").replaceChildren("Open in slicer"," · ",$("sliceApp").selectedOptions[0].textContent);
  $("printStep").textContent=exported?"03 · Slice & print":"02 · Export";
  $("printNext").textContent=exported?
    "Saved. Open the last exported STL in your slicer, check the layer preview and start the print there.":

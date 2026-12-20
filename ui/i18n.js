@@ -52,6 +52,7 @@ Generate a first draft in References.|Skapa ett första utkast i Underlag.
 Create the first parametric model from the approved brief and checklist.|Skapa den första parametriska modellen från den godkända beskrivningen och checklistan.
 Revise the current model using the approved brief and checklist.|Uppdatera modellen enligt den godkända beskrivningen och checklistan.
 System default|Systemspråk
+Export anyway?|Exportera ändå?
 Settings|Inställningar
 General|Allmänt
 Interface language|Gränssnittsspråk

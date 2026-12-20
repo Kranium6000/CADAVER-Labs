@@ -87,6 +87,8 @@ const fs=require("fs"), assert=require("node:assert/strict");
     }
     await p.locator("#prefNav button").nth(2).click();
     assert.equal(await p.inputValue("#finish"),"Bone");
+    assert(await p.evaluate(()=>shadowKernel.includes("sumWeight")));
+    await p.uncheck("#softShadows");await p.check("#softShadows");
     await p.screenshot({path:"Settings.png"});
     await p.click("#prefsClose");
     assert.match(await p.textContent("#steps"),/Brief/);
@@ -149,6 +151,9 @@ const fs=require("fs"), assert=require("node:assert/strict");
       if(!Number.isFinite(best))throw Error("Missing frizz");
     });
     await p.locator("#view").screenshot({path:"Frizz.png"});
+    await p.evaluate(()=>{zoom=1.1;box.getCenter(target);draw();});
+    await p.screenshot({path:"Bone.png"});
+    await p.evaluate(()=>{zoom=18;draw();});
     await p.evaluate(()=>{
       $("color").value="#8fbccc";$("finish").selectedIndex=2;style();
       if(!fibres.material.color.equals(mesh.material.color)||fibres.material.metalness!==mesh.material.metalness||fibres.material.roughness!==mesh.material.roughness)throw Error("Frizz material mismatch");
