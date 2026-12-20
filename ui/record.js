@@ -144,8 +144,20 @@
    },250);
   }catch(e){
    if(step==="Device access"&&e.name==="NotAllowedError"){
-    const browser=/CriOS/.test(navigator.userAgent)?"Chrome":"your browser";
-    fail(s,"Camera or microphone access blocked. Check both permissions for "+browser+" in Settings and for this site. Then tap Record video again.");
+    if(session!==s)return;
+    close();
+    say("");
+    const box=el("status"),title=document.createElement("strong");
+    title.textContent="Allow camera and microphone access";
+    title.style.cssText="display:block;color:#fff0d6;margin-bottom:6px";
+    const help=/CriOS/.test(navigator.userAgent)
+      ?"Open Settings → Apps → Chrome. Turn on Camera and Microphone, then come back here. If both are on, check permissions for this site in Chrome."
+      :"Allow camera and microphone access for your browser in device settings and for this site in your browser.";
+    const retry=document.createElement("button");
+    retry.id="retryAccess";retry.textContent="Try again";
+    retry.style.cssText="display:block;margin-top:12px;background:#bf3228;color:white;width:100%";
+    retry.onclick=()=>launch.click();
+    box.append(title,help,retry);
    }else fail(s,step+" failed ("+e.name+").");
   }
  };

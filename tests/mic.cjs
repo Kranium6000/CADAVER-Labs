@@ -23,9 +23,10 @@ const {chromium}=require("playwright-core"),assert=require("node:assert/strict")
     d.getUserMedia=()=>{d.getUserMedia=original;return Promise.reject(new DOMException("Test","NotAllowedError"));};
   });
   await p.click("#videos button");
-  await p.waitForFunction(()=>document.querySelector("#status").textContent.includes("access blocked"));
+  await p.waitForSelector("#retryAccess");
+  assert.match(await p.innerText("#status"),/Allow camera and microphone access/);
   assert(await p.locator("#movie").isEnabled());
-  await p.click("#videos button");
+  await p.click("#retryAccess");
   await p.click("#begin");
   await p.waitForTimeout(2400);
   await p.click("#begin");
