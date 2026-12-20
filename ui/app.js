@@ -124,6 +124,12 @@ const shadowKernel=T.ShaderChunk.shadowmap_pars_fragment.replace(
  /#if defined\( SHADOWMAP_TYPE_PCF \)[\s\S]*?#elif defined\( SHADOWMAP_TYPE_PCF_SOFT \)/,
  `#if defined( SHADOWMAP_TYPE_PCF )
     vec2 sampleCell=shadowCoord.xy*shadowMapSize;
+    // Estimate the receiver plane in shadow texels. Comparing every tap
+    // against the centre depth produces stripes even on a flat sloping face.
+    vec3 receiver=vec3(sampleCell,shadowCoord.z);
+    vec3 plane=cross(dFdx(receiver),dFdy(receiver));
+    vec2 depthSlope=-plane.xy*sign(plane.z)/max(abs(plane.z),1e-8);
+    depthSlope*=min(1.,.002/max(length(depthSlope),1e-8));
     vec2 origin=floor(sampleCell)+0.5;
     float sumWeight=0.0;
     shadow=0.0;
@@ -133,7 +139,7 @@ const shadowKernel=T.ShaderChunk.shadowmap_pars_fragment.replace(
         vec2 delta=tap-sampleCell;
         float weight=max(0.0,1.0-dot(delta,delta)/6.25);
         weight*=weight;
-        shadow+=weight*texture2DCompare(shadowMap,tap/shadowMapSize,shadowCoord.z);
+        shadow+=weight*texture2DCompare(shadowMap,tap/shadowMapSize,shadowCoord.z+dot(depthSlope,delta));
         sumWeight+=weight;
       }
     }
@@ -141,6 +147,17 @@ const shadowKernel=T.ShaderChunk.shadowmap_pars_fragment.replace(
   #elif defined( SHADOWMAP_TYPE_PCF_SOFT )`);
 function softenShadow(shader){
   shader.fragmentShader=shader.fragmentShader.replace("#include <shadowmap_pars_fragment>",shadowKernel);
+  // One monochrome quantisation step in display space, stationary between frames.
+  const noise="(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)";
+  shader.fragmentShader=shader.fragmentShader.replace("#include <dithering_fragment>",
+    `gl_FragColor.rgb+=vec3(${noise}/255.);`);
+  // ShadowMaterial composites black through alpha. RGB dithering alone
+  // cannot smooth its gradient. Preserve fully transparent pixels.
+  if(shader.uniforms.opacity && !shader.uniforms.roughness)
+    shader.fragmentShader=shader.fragmentShader.replace(/}\s*$/, `
+      gl_FragColor.a+=${noise}*min(1./255.,gl_FragColor.a);
+    }`);
+
 }
 floor.material.onBeforeCompile=softenShadow;
 const rimLight=new T.DirectionalLight(0xffe6c9,1.12);
@@ -519,10 +536,20 @@ function boneSurface(shader){
     varying vec3 boneP;
     uniform float grainAmount,bonePores,boneFibres,boneScatter;
     float boneHash(vec3 p){
-      p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);
+      #if __VERSION__ >= 300
+        // Mix all three signed lattice coordinates without a short tile period.
+        uvec3 h=uvec3(ivec3(p));
+        h=h*1664525u+1013904223u;
+        h.x+=h.y*h.z; h.y+=h.z*h.x; h.z+=h.x*h.y;
+        h^=h>>16u;
+        h.x+=h.y*h.z;
+        return float(h.x>>8u)*(1./16777216.);
+      #else
+        p=fract(p*vec3(.1031,.11369,.13787));p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);
+      #endif
     }
     float boneNoise(vec3 p){
-      vec3 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+      vec3 i=floor(p),f=fract(p); f=f*f*f*(f*(f*6.-15.)+10.);
       vec3 x=vec3(1,0,0),y=x.yxz,z=x.yzx;
       return mix(mix(mix(boneHash(i),boneHash(i+x),f.x),mix(boneHash(i+y),boneHash(i+y+x),f.x),f.y),
                  mix(mix(boneHash(i+z),boneHash(i+z+x),f.x),mix(boneHash(i+z+y),boneHash(i+z+y+x),f.x),f.y),f.z);
@@ -530,15 +557,24 @@ function boneSurface(shader){
   `+shader.fragmentShader.replace("#include <color_fragment>",`
     #include <color_fragment>
     float footprint=length(fwidth(boneP));
-    float vein=boneNoise(boneP*vec3(.38,.4,.105));
-    vec3 axisBone=normalize(vec3(.39+.28*(vein-.5),.23,1.));
+    // Bounded 3D domain warp in model millimetres. A varying rotation
+    // about the origin used to stretch grain on distant parts of a model.
+    mat3 turn=mat3(.8,.6,0.,-.48,.64,.6,.36,-.48,.8);
+    vec3 broad=turn*boneP;
+    float growth=boneNoise(broad*.063+12.7)-.5;
+    float bend=boneNoise(broad.yzx*.119-7.3)-.5;
+    vec3 axisBone=normalize(vec3(.39,.23,1.));
     vec3 crossBone=normalize(cross(axisBone,vec3(0.,1.,0.)));
     vec3 fibresP=vec3(dot(boneP,crossBone),dot(boneP,cross(axisBone,crossBone)),dot(boneP,axisBone));
-    float fibre=(boneNoise(fibresP*vec3(3.8,3.8,.47)+vein)-.5)*(1.-smoothstep(.08,.55,footprint));
+    fibresP.xy+=vec2(growth,bend)*vec2(1.42,.84);
+    float marrow=boneNoise(fibresP*vec3(.38,.4,.105)+3.6)-.5;
+    float vein=.5+.68*marrow+.54*growth;
+    fibresP.xy+=vec2(.21,-.13)*marrow;
+    float fibre=(boneNoise(fibresP*vec3(3.8,3.8,.47))-.5)*(1.-smoothstep(.08,.55,footprint));
     float striae=(boneNoise(fibresP*vec3(11.,11.,1.4)+fibre)-.5)*(1.-smoothstep(.025,.16,footprint));
-    vec3 grainP=mat3(.8,.6,0.,-.48,.64,.6,.36,-.48,.8)*boneP;
-    float pores=.65*boneNoise(grainP*7.1+fibre)+.35*boneNoise(grainP.yzx*12.7);
-    float pits=smoothstep(.61,.91,pores)*(1.-smoothstep(.045,.25,footprint));
+    vec3 grainP=broad+vec3(bend,marrow,growth)*.32;
+    float pores=.65*boneNoise(grainP*7.1+fibre)+.35*boneNoise(turn*grainP*12.7);
+    float pits=smoothstep(.64,.94,pores+.14*marrow+.085*bend)*(1.-smoothstep(.045,.25,footprint));
     float pitDepth=grainAmount*bonePores*pits;
     float bundles=grainAmount*boneFibres*(fibre+.36*striae);
     float relief=bundles*.215-pitDepth*.48;

@@ -87,6 +87,16 @@ const fs=require("fs"), assert=require("node:assert/strict");
     }
     await p.locator("#prefNav button").nth(2).click();
     assert.equal(await p.inputValue("#finish"),"Bone");
+    await p.evaluate(()=>{
+      const floorShader={uniforms:T.ShaderLib.shadow.uniforms,fragmentShader:T.ShaderLib.shadow.fragmentShader};
+      softenShadow(floorShader);
+      if(!floorShader.fragmentShader.includes("gl_FragColor.a+="))throw Error("Missing floor alpha dither");
+      const solid={uniforms:{...T.ShaderLib.standard.uniforms},vertexShader:T.ShaderLib.standard.vertexShader,fragmentShader:T.ShaderLib.standard.fragmentShader};
+      boneSurface(solid);
+      for(const token of ["dot(depthSlope,delta)","gl_FragColor.rgb+=","float growth="])
+        if(!solid.fragmentShader.includes(token))throw Error("Missing shader stage "+token);
+      if(solid.fragmentShader.includes("gl_FragColor.a+="))throw Error("Solid opacity changed");
+    });
     assert(await p.evaluate(()=>shadowKernel.includes("sumWeight")&&boneLighting.includes("directSpecular")));
     await p.evaluate(()=>{
       const pos=mesh.geometry.attributes.position.array.slice();
