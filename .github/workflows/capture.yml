@@ -2,7 +2,7 @@ name: Capture HTTPS
 on:
   push:
     branches: [main]
-    paths: ['ui/capture.html','ui/direct.js','.github/workflows/capture.yml']
+    paths: ['ui/capture.html','ui/direct.js','ui/mic.js','ui/record.js','tests/mic.cjs','.github/workflows/capture.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,9 +18,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          npm install --ignore-scripts --no-save peerjs@1.5.5 mediabunny@1.66.5
+          npm install playwright-core@1.52.0 --ignore-scripts --no-save peerjs@1.5.5 mediabunny@1.66.5
           mkdir public
           cp ui/capture.html public/index.html
+          sed -i 's@</html>@<script src="./record.js"></script></html>@' public/index.html
+          cp ui/record.js ui/mic.js public/
+          CHROME=$(which google-chrome) node tests/mic.cjs
           cp ui/direct.js node_modules/peerjs/dist/peerjs.min.js public/
           cp node_modules/mediabunny/dist/bundles/mediabunny.cjs public/media.js
           cp node_modules/mediabunny/LICENSE* public/media-license.txt
