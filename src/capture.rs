@@ -44,7 +44,7 @@ fn store(dir:&std::path::Path,v:&Value)->Result<String>{
     Ok(id)
 }
 // High bit selects audio-only container. Older phones still send PCM16.
-fn clip(dir:&std::path::Path,data:&[u8])->Result<String>{
+pub fn clip(dir:&std::path::Path,data:&[u8])->Result<String>{
     let n=u32::from_le_bytes(data.get(..4).ok_or("Header")?.try_into()?) as usize;
     let encoded=n&0x80000000!=0;
     let silent=n&0x40000000!=0;
@@ -91,16 +91,19 @@ pub fn audio(dir:&std::path::Path,body:&[u8])->Result<Vec<u8>>{
     let _=fs::remove_file(track);
     Ok(vec![])
 }
-pub fn transcribe(dir:&std::path::Path,id:&str)->Result<Value>{
+pub fn transcribe(dir:&std::path::Path,id:&str,lang:&str)->Result<Value>{
+    if lang!="auto" && (!(2..=3).contains(&lang.len()) || !lang.bytes().all(|c|c.is_ascii_lowercase())){
+        return Err("Invalid language".into());
+    }
     let path=item(dir,id)?.with_extension("wav");
     if !path.is_file(){return Err("Missing recording".into());}
-    let cache=path.with_extension("speech");
+    let cache=path.with_extension(format!("{lang}.speech"));
     if cache.exists(){return Ok(serde_json::from_slice(&fs::read(cache)?)?);}
     let bin=home().join("speech");
     let tmpdir=dir.join("speech");fs::create_dir_all(&tmpdir)?;
     let prefix=tmpdir.join(nonce());
     let mut child=command(bin.join("whisper-cli.exe")).current_dir(&bin)
-        .args(["-m","model.bin","-l","sv","-t","6","-oj","-ml","54","-sow","-of"]).arg(&prefix).arg("-f").arg(&path).spawn()?;
+        .args(["-m","model.bin","-l",lang,"-t","6","-oj","-ml","54","-sow","-of"]).arg(&prefix).arg("-f").arg(&path).spawn()?;
     let start=Instant::now();
     loop {
         if let Some(status)=child.try_wait()? {
@@ -178,7 +181,7 @@ pub fn api(dir:PathBuf,route:&str,v:Value)->Result<Vec<u8>>{
                 json!({})
             }else if file.exists(){serde_json::from_slice(&fs::read(file)?)?}else{json!({})}
         },
-        "lab-speech"=>transcribe(&dir,id)?,
+        "lab-speech"=>transcribe(&dir,id,v["language"].as_str().unwrap_or("auto"))?,
         "lab-photo"=>read(&dir,id)?,
         "lab-save-photo"=>json!({"id":store(&dir,&v)?}),
         "lab-photos"=>{

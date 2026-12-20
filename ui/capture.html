@@ -163,7 +163,7 @@ el("send").onclick=async()=>{
  }catch(e){say("Transfer failed. "+e.message+" Retry or scan a new code.")}
  finally{document.body.inert=false}
 };
-el("videos").hidden=embedded;
+el("videos").hidden=embedded||securePage;
 let movieFile;
 const film=el("film");
 for(const id of ["record","movie"])el(id).onchange=e=>{

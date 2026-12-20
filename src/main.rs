@@ -462,6 +462,8 @@ fn main() -> Result<()> {
                 include_bytes!("../ui/index.html").to_vec(),
             ),
             "capture.html" => ("text/html; charset=utf-8",include_bytes!("../ui/capture.html").to_vec()),
+            "peerjs.min.js" => ("text/javascript",include_bytes!("../ui/peerjs.min.js").to_vec()),
+            "direct.js" => ("text/javascript",include_bytes!("../ui/direct.js").to_vec()),
             "qr.js" => ("text/javascript",include_bytes!("../ui/qr.js").to_vec()),
             "app.js" => ("text/javascript", include_bytes!("../ui/app.js").to_vec()),
             "three.js" => (
@@ -472,14 +474,14 @@ fn main() -> Result<()> {
             "favicon.ico" => ("image/x-icon", include_bytes!("../CADAVER.ico").to_vec()),
             _ if ok => {
                 let mut buf = Vec::new();
-                let _ = req.as_reader().take(16_777_216).read_to_end(&mut buf);
+                let _ = req.as_reader().take(if route=="lab-direct-clip"{40_000_001}else{16_777_216}).read_to_end(&mut buf);
                 if route == "close" && windows.remove(&window) && windows.is_empty() {
                     closing = Some(Instant::now());
                 }
                 if route.starts_with("lab-") {
                     let path=project.path.clone();
                     std::thread::spawn(move || {
-                        let result=if route=="lab-audio"{lab::audio(path,&buf)}else{lab::run(path,&route,serde_json::from_slice(&buf).unwrap_or_default())};
+                        let result=if route=="lab-direct-clip"{lab::direct_clip(path,&buf)}else if route=="lab-audio"{lab::audio(path,&buf)}else{lab::run(path,&route,serde_json::from_slice(&buf).unwrap_or_default())};
                         let (status,bytes)=match result{
                             Ok(data)=>(200,data),
                             Err(e)=>(400,e.to_string().into_bytes())

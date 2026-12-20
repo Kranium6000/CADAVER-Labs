@@ -10,7 +10,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
     p.on("pageerror",console.error);
     await p.route("http://127.0.0.1/**",route=>{
       const r=route.request(), key=new URL(r.url()).pathname.slice(1);
-      if(["","app.js","three.js","qr.js","capture.html"].includes(key)) return route.fulfill({path:"ui/"+(key==="three.js"?"three.min.js":key||"index.html")});
+      if(["","app.js","three.js","qr.js","peerjs.min.js","direct.js","capture.html"].includes(key)) return route.fulfill({path:"ui/"+(key==="three.js"?"three.min.js":key||"index.html")});
       if(key==="portrait.png") return route.fulfill({contentType:"image/png",body:ico.subarray(ico.readUInt32LE(18),ico.readUInt32LE(18)+ico.readUInt32LE(14))});
       if(key==="init") return route.fulfill({json:{name:"Tray",code,variants:{}}});
       if(key==="lab-photos") return route.fulfill({json:[]});
@@ -68,6 +68,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await p.waitForFunction("!busy && labRows.length===1");
     assert.equal(await p.locator("#revisions button").count(),2);
   await require("./capture.cjs")(browser,await p.locator("#view").screenshot());
+  await require("./direct.cjs")(browser);
     await p.evaluate(()=>{
       zoom=18;yaw=.32;pitch=.47;draw();
       const p=fibres.geometry.attributes.position;

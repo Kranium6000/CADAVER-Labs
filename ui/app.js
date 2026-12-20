@@ -2147,6 +2147,7 @@ load("init");
 const attached=new Set(), seenPhotos=new Set();
 let photoEpoch=0, pairTimer, pairUntil=0, readingEpoch;
 function resetPhotos(){
+  stopDirect();
   ++photoEpoch;
   clearInterval(pairTimer);
   pairUntil=0;
@@ -2195,25 +2196,68 @@ async function refreshPhotos(){
     }
   }finally{if(readingEpoch===epoch)readingEpoch=null;}
 }
-$("pair").onclick=async()=>{
-  if(Date.now()<pairUntil)return $("pairBox").showModal();
-  const epoch=photoEpoch;
-  try{
-    const {url}=await api("lab-pair");
-    if(epoch!==photoEpoch)return;
-    const qr=qrcode(0,"M");qr.addData(url);qr.make();
-    $("qr").innerHTML=qr.createImgTag(6,24);
-    $("qr").style.cssText="background:white;text-align:center";
-    $("pairBox").showModal();
-    pairUntil=Date.now()+600000;
-    clearInterval(pairTimer);
-    pairTimer=setInterval(()=>{
-      if(Date.now()>pairUntil){clearInterval(pairTimer);$("pairBox").close();}
-      refreshPhotos().catch(e=>msg(e.message));
-    },1600);
-  }catch(e){msg(e.message);}
-};
-$("stopPair").onclick=async()=>{await api("lab-stop");pairUntil=0;clearInterval(pairTimer);$("pairBox").close();await refreshPhotos();};
+const languages="sv en da no fi de fr es it nl pt pl ar bg ca cs cy el et fa he hi hr hu id ja ko lt lv ms ro ru sk sl sr th tr uk vi zh".split(" ");
+const labels=new Intl.DisplayNames(["en"],{type:"language"});
+for(const lang of languages)$("language").add(new Option(labels.of(lang),lang));
+let cancelPeer, pairGeneration=0,localMode=false;
+function stopDirect(){
+ pairGeneration++;
+ cancelPeer?.();cancelPeer=null;
+ clearInterval(pairTimer);pairUntil=0;
+}
+async function startPair(local){
+ stopDirect();
+ const current=pairGeneration;
+ localMode=local;
+ const base="https://kranium6000.github.io/CADAVER-Labs/";
+ const live=()=>current===pairGeneration&&Date.now()<pairUntil;
+ const info=s=>{if(current===pairGeneration)$("pairInfo").textContent=s;};
+ const show=(url,description)=>{
+   if(!live())return;
+   const qr=qrcode(0,"M");qr.addData(url);qr.make();
+   $("qr").innerHTML=qr.createImgTag(5,20);
+   $("qr").style.cssText="background:white;text-align:center";
+   $("qr").firstChild.style.cssText="display:block;width:100%;height:auto";
+   info(description);
+ };
+ $("qr").replaceChildren();
+ $("switchPair").textContent=local?"Use HTTPS":"Use local HTTP";
+ $("switchPair").disabled=true;
+ if(!$("pairBox").open)$("pairBox").showModal();
+ info(local?"Starting local HTTP…":"Checking HTTPS…");
+ try{
+   await api("lab-stop");
+   if(current!==pairGeneration)return;
+   pairUntil=Date.now()+600000;
+   pairTimer=setInterval(()=>{
+     if(!live()){stopDirect();$("pairBox").close();return;}
+     refreshPhotos().catch(e=>msg(e.message));
+   },1600);
+   if(local){
+     const {url}=await api("lab-pair");
+     show(url,"Local HTTP is unencrypted. Only use trusted Wi-Fi.");
+     return;
+   }
+   const r=await fetch(base+"protocol.txt",{cache:"no-store",credentials:"omit",referrerPolicy:"no-referrer",signal:AbortSignal.timeout(6000)});
+   if(!r.ok||(await r.text()).trim()!=="1")throw Error();
+   if(!live())return;
+   info("Opening direct session…");
+   const timer=setTimeout(()=>info("Pairing timed out. Restart Capture or use local HTTP."),16000);
+   const cancel=Direct.host(fragment=>{
+     clearTimeout(timer);
+     show(base+"#"+fragment,"Scan for HTTPS · PeerJS handles pairing. Files go directly to this PC.");
+   },info,async(type,body)=>{
+     if(!live())return false;
+     const r=await fetch(type?"/lab-direct-clip":"/lab-save-photo",{method:"POST",headers,body});
+     return r.ok;
+   },live);
+   cancelPeer=()=>{clearTimeout(timer);cancel();};
+ }catch(e){info(local?e.message:"HTTPS unavailable. Retry with Stop → Capture, or choose local HTTP.");}
+ finally{if(current===pairGeneration)$("switchPair").disabled=false;}
+}
+$("pair").onclick=()=>Date.now()<pairUntil?$("pairBox").showModal():startPair(false);
+$("switchPair").onclick=()=>startPair(!localMode);
+$("stopPair").onclick=async()=>{stopDirect();$("pairBox").close();await api("lab-stop");await refreshPhotos();};
 $("hidePair").onclick=()=>$("pairBox").close();
 $("closeEdit").onclick=()=>$("editBox").close();
 window.addEventListener("message",async e=>{
@@ -2291,12 +2335,12 @@ async function reviewVideo(id,data){
  async function run(local){
   if(!local&&!text.value.trim()){status.textContent="Add a transcript first.";return;}
   if(local&&text.value&&!confirm("Replace your edited transcript?"))return;
-  const controls=[text,brief,buttons,$("speechRetry"),$("draftBrief"),$("useBrief")];
+  const controls=[text,brief,buttons,$("language"),$("speechRetry"),$("draftBrief"),$("useBrief")];
   controls.forEach(c=>c.inert=true);
-  status.textContent=local?"Transcribing Swedish locally…":"Drafting instructions in Codex…";
+  status.textContent=local?"Transcribing locally…":"Drafting instructions in Codex…";
   try{
    if(local){await prepareAudio(id,live);if(!live())return;}
-   const result=local?await api("lab-speech",{id}):await api("lab-brief",{id,transcript:text.value,frames:[...selected].sort((a,b)=>a-b)});
+   const result=local?await api("lab-speech",{id,language:$("language").value}):await api("lab-brief",{id,transcript:text.value,frames:[...selected].sort((a,b)=>a-b)});
    if(!live())return;
    if(local)text.value=result.text;else brief.value=result.note;
    save();update();
@@ -2307,7 +2351,7 @@ async function reviewVideo(id,data){
  }
  $("speechRetry").onclick=()=>run(true);$("draftBrief").onclick=()=>run(false);
  preview(0);update();dialog.showModal();
- $("speechRetry").hidden=!!data.silent;
+ $("languageLabel").hidden=$("speechRetry").hidden=!!data.silent;
  if(data.silent)status.textContent="Frames only · type the measurements and instructions above.";
  else if(!text.value)run(true);
 }
