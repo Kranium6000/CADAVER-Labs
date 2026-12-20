@@ -36,6 +36,7 @@ window.addEventListener("pageshow", (e) => {
   if (e.persisted) watchWindow();
 });
 async function api(route, body = {}, transfer) {
+  if(["lab-send","lab-analyze","lab-brief"].includes(route))body={...body,uiLanguage:Locale.language};
   const r = await fetch("/" + route, {
     method: "POST",
     headers,
@@ -1556,7 +1557,7 @@ function fineDrag(slider, sync, refresh) {
   };
 }
 $("reload").onclick = () => {
-  if (confirm("Reload from disk? Unsaved edits and history will be discarded."))
+  if (confirm(Locale.translate("Reload from disk? Unsaved edits and history will be discarded.")))
     fileAction(() => load("init"));
 };
 setInterval(async () => {
@@ -1786,11 +1787,11 @@ function variants(name = "") {
 }
 $("variant").onchange = () => controls(project.variants[$("variant").value]);
 $("save").onclick = async () => {
-  let name = prompt("Variant name")?.trim();
+  let name = prompt(Locale.translate("Variant name"))?.trim();
   if (
     !name ||
     name === "__proto__" ||
-    (Object.hasOwn(project.variants, name) && !confirm("Replace variant?"))
+    (Object.hasOwn(project.variants, name) && !confirm(Locale.translate("Replace variant?")))
   )
     return;
   let v = { ...project.variants, [name]: params };
@@ -1803,6 +1804,8 @@ async function load(route) {
   const first=!project;
   if(!first)await persistFlow();
   project = await api(route);
+  if(first) Locale.init(project.locale,mode=>api("locale",{mode}));
+  Locale.reset();
   if(first) initEffects(project.effects || {});
   revision = project.revision;
   $("reload").hidden = true;
@@ -2081,7 +2084,7 @@ function populate(){
     for(const pt of row.request.points||[])add(feed,"small",pt.number+" · "+pt.xyz_mm.join(" / ")+" mm\n");
     if(row.request.point) add(feed,"small","① "+row.request.point.join(" / ")+" mm");
     add(feed,"b","CADAVER   /   V"+i);
-    add(feed,"p",row.note);
+    add(feed,"p",row.note).dataset.verbatim="";
   }
   if(!labRows.length){
     add(feed,"b","READY TO EDIT");
@@ -2216,7 +2219,7 @@ async function refreshPhotos(){
   }finally{if(readingEpoch===epoch)readingEpoch=null;}
 }
 const languages="sv en da no fi de fr es it nl pt pl ar bg ca cs cy el et fa he hi hr hu id ja ko lt lv ms ro ru sk sl sr th tr uk vi zh".split(" ");
-const labels=new Intl.DisplayNames(["en"],{type:"language"});
+const labels=new Intl.DisplayNames([Locale.language],{type:"language"});
 for(const lang of languages)$("language").add(new Option(labels.of(lang),lang));
 let cancelPeer, pairGeneration=0,localMode=false;
 function stopDirect(){
@@ -2233,7 +2236,7 @@ async function startPair(local){
  const info=s=>{if(current===pairGeneration)$("pairInfo").textContent=s;};
  const show=(url,description)=>{
    if(!live())return;
-   const qr=qrcode(0,"M");qr.addData(url);qr.make();
+   const qr=qrcode(0,"M");qr.addData(url+Locale.suffix);qr.make();
    $("qr").innerHTML=qr.createImgTag(5,20);
    $("qr").style.cssText="background:white;text-align:center";
    $("qr").firstChild.style.cssText="display:block;width:100%;height:auto";
@@ -2353,7 +2356,7 @@ async function reviewVideo(id,data){
  $("exitVideo").onclick=()=>dialog.close();
  $("copyTranscript").onclick=()=>{
    if(!text.value.trim()){status.textContent="Enter a transcript first.";text.focus();return;}
-   if(brief.value.trim()&&!confirm("Replace the current instructions with the transcript?"))return;
+   if(brief.value.trim()&&!confirm(Locale.translate("Replace the current instructions with the transcript?")))return;
    brief.value=text.value;save();update();brief.focus();
  };
  $("useBrief").onclick=()=>{
@@ -2364,7 +2367,7 @@ async function reviewVideo(id,data){
  };
  async function run(local){
   if(!local&&!text.value.trim()){status.textContent="Add a transcript first.";return;}
-  if(local&&text.value&&!confirm("Replace your edited transcript?"))return;
+  if(local&&text.value&&!confirm(Locale.translate("Replace your edited transcript?")))return;
   const controls=[text,brief,buttons,$("language"),$("copyTranscript"),$("speechRetry"),$("draftBrief"),$("useBrief")];
   controls.forEach(c=>c.inert=true);
   status.textContent=local?"Transcribing locally…":"Drafting instructions in Codex…";
@@ -2372,7 +2375,7 @@ async function reviewVideo(id,data){
    if(local){await prepareAudio(id,live);if(!live())return;}
    const result=local?await api("lab-speech",{id,language:$("language").value}):await api("lab-brief",{id,transcript:text.value,frames:[...selected].sort((a,b)=>a-b)});
    if(!live())return;
-   if(local)text.value=result.text;else brief.value=result.note;
+   if(local){text.value=result.text;Locale.sample(result.text);}else brief.value=result.note;
    save();update();
    if(local&&!text.value)status.textContent="No speech found. Enter the measurements manually.";
    if(!local){brief.focus();$("useBrief").scrollIntoView({block:"nearest"});}

@@ -6,6 +6,7 @@ const phaseButtons=["Brief","References","Design","Final Form"].map((name,i)=>{
  b.onclick=()=>i===1&&stageIndex===0?$("continueBrief").click():setStage(i);
  return b;
 });
+$("steps").append($("uiLanguage"));
 function stepState(){
  const locked=reviewing||pendingTurn;
  phaseButtons.forEach((b,j)=>{
@@ -107,10 +108,12 @@ function renderQuestions(){
    const row=add(root,"fieldset");add(row,"legend",q.label);
    const answer=document.createElement("input");answer.value=q.answer||"";answer.placeholder="Your answer";
    answer.maxLength=500;answer.setAttribute("aria-label",q.label);
-   const highlight=()=>row.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.textContent===answer.value?"true":"false"));
+   const highlight=()=>row.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.dataset.choice===answer.value?"true":"false"));
    answer.oninput=()=>{q.answer=answer.value;$("reviewStatus").textContent="";highlight();answersState();later();};
    for(const choice of [...q.options,"Let AI decide"]){
-     add(row,"button",choice).onclick=()=>{answer.value=choice;answer.oninput();answer.focus();};
+     const option=add(row,"button",choice);option.dataset.choice=choice;
+     if(choice!=="Let AI decide")option.dataset.verbatim="";
+     option.onclick=()=>{answer.value=choice;answer.oninput();answer.focus();};
    }
    row.append(answer);highlight();
  }

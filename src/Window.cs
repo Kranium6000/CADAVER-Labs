@@ -37,6 +37,8 @@ static class Window {
                     web.NavigationStarting += (s,e) => e.Cancel = e.Uri != url.AbsoluteUri;
                     web.NewWindowRequested += (s,e) => e.Handled = true;
                     new Updates(form, web, url.AbsoluteUri, args[1], int.Parse(args[2]));
+                    string language = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+                    await web.AddScriptToExecuteOnDocumentCreatedAsync("window.windowsLanguage='" + (language == "sv" ? "sv" : "en") + "';");
                     web.Navigate(url.AbsoluteUri);
                     view.Focus();
                 } catch {

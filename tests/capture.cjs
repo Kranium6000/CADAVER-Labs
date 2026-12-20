@@ -1,6 +1,7 @@
 module.exports=async(browser,buffer)=>{
  const assert=require("node:assert/strict"),p=await browser.newPage({viewport:{width:390,height:844}}),sent=[];
  await p.route("http://127.0.0.1/**",r=>{
+  if(r.request().url().endsWith("/i18n.js"))return r.fulfill({path:"ui/i18n.js",contentType:"text/javascript"});
   if(r.request().url().endsWith("/media.js"))return r.fulfill({path:"ui/media.js",contentType:"text/javascript"});
   if(r.request().method()==="GET")return r.fulfill({path:"ui/capture.html"});
   assert.equal(r.request().headers()["x-capture"],"test");

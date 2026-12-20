@@ -10,7 +10,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
     p.on("pageerror",console.error);
     await p.route("http://127.0.0.1/**",route=>{
       const r=route.request(), key=new URL(r.url()).pathname.slice(1);
-      if(["","app.js","flow.js","three.js","qr.js","peerjs.min.js","direct.js","capture.html"].includes(key)) return route.fulfill({path:"ui/"+(key==="three.js"?"three.min.js":key||"index.html")});
+      if(["","i18n.js","app.js","flow.js","three.js","qr.js","peerjs.min.js","direct.js","capture.html"].includes(key)) return route.fulfill({path:"ui/"+(key==="three.js"?"three.min.js":key||"index.html")});
       if(key==="portrait.png") return route.fulfill({contentType:"image/png",body:ico.subarray(ico.readUInt32LE(18),ico.readUInt32LE(18)+ico.readUInt32LE(14))});
       if(key==="init") return route.fulfill({json:{name:"Tray",code,variants:{}}});
       if(key==="lab-photos") return route.fulfill({json:[]});
@@ -24,6 +24,23 @@ const fs=require("fs"), assert=require("node:assert/strict");
     });
     await p.goto("http://127.0.0.1/");
     await p.waitForFunction("!!previousFull && !busy");
+    await p.evaluate(()=>{
+      Locale.sample("Jag vill ha en mindre låda");
+      Locale.sample("Jag vill ha en mindre låda");
+      if(document.querySelector("dialog[data-verbatim]"))throw Error("Repeated text triggered suggestion");
+      Locale.sample("The handle should be longer");
+      Locale.sample("Gör den gärna lite högre");
+      if(document.querySelector("dialog[data-verbatim]"))throw Error("Mixed inputs triggered suggestion");
+      Locale.sample("Jag behöver ett hål för skruven");
+    });
+    const preference=p.waitForRequest(r=>r.url().endsWith("/locale"));
+    await p.getByText("Byt till svenska",{exact:true}).click();
+    assert.equal((await preference).postDataJSON().mode,"sv");
+    assert.equal(await p.getAttribute("html","lang"),"sv");
+    assert.match(await p.textContent("#steps"),/Beskrivning/);
+    assert.equal(await p.inputValue("#language"),"auto");
+    await p.selectOption("#uiLanguage","system");
+    assert.match(await p.textContent("#steps"),/Brief/);
     await p.evaluate(async()=>{
       const next=await api("render",{params:{height:50}});
       const old=mesh.geometry;

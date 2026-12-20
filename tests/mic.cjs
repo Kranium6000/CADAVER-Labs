@@ -10,7 +10,7 @@ const {chromium}=require("playwright-core"),assert=require("node:assert/strict")
    const name=req.url.slice(1);
    res.setHeader("Content-Type",name?"text/javascript":"text/html");
    if(name==="direct.js")return res.end('window.Direct={phone:(id,status)=>{status("Connected");return async(t,b)=>{window.result=await b.arrayBuffer();return {ok:true}}}}');
-   if(["record.js","mic.js"].includes(name))return res.end(fs.readFileSync("ui/"+name));
+   if(["i18n.js","record.js","mic.js"].includes(name))return res.end(fs.readFileSync("ui/"+name));
    if(name)return res.end(" ");
    res.end(fs.readFileSync("public/index.html","utf8").replace('location.protocol==="https:"','true'));
   });
@@ -26,6 +26,9 @@ const {chromium}=require("playwright-core"),assert=require("node:assert/strict")
   await p.waitForSelector("#retryAccess");
   assert.match(await p.innerText("#status"),/Allow camera and microphone access/);
   assert(await p.locator("#movie").isEnabled());
+  await p.selectOption("#uiLanguage","sv");
+  assert.match(await p.innerText("#status"),/Tillåt kamera och mikrofon/);
+  assert.equal(await p.innerText("#retryAccess"),"Försök igen");
   await p.click("#retryAccess");
   await p.click("#begin");
   await p.waitForTimeout(2400);

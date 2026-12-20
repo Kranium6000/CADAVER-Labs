@@ -1,0 +1,378 @@
+"use strict";
+window.Locale=(()=>{
+const sv=Object.fromEntries(`System default|Systemspråk
+Language|Språk
+Brief|Beskrivning
+References|Underlag
+Design|Design
+New|Nytt
+New project|Nytt projekt
+Open SCAD|Öppna SCAD
+Open an existing SCAD|Öppna befintlig SCAD
+Tools|Verktyg
+Code|Kod
+Hide panel|Dölj panel
+Show panel|Visa panel
+Hide panel · Tab|Dölj panel · Tab
+Updates|Uppdateringar
+Export STL|Exportera STL
+Close|Stäng
+Check at startup|Sök vid start
+Download automatically|Hämta automatiskt
+Include experimental releases|Inkludera testversioner
+Check now|Sök nu
+Update & Restart|Uppdatera och starta om
+What are we making?|Vad ska vi bygga?
+Project brief|Projektbeskrivning
+Describe the part, what it attaches to and what it should do. You can add photos and exact dimensions next.|Beskriv delen, var den ska sitta och vad den ska göra. I nästa steg kan du lägga till foton och exakta mått.
+I need a new handle for a wardrobe key. Keep the metal shaft and clamp it between two printed halves.|Jag behöver ett nytt grepp till en garderobsnyckel. Behåll metallskaftet och kläm fast det mellan två utskrivna halvor.
+Explore sample|Utforska exempel
+Continue →|Fortsätt →
+Save & continue →|Spara och fortsätt →
+Continue to References →|Fortsätt till underlag →
+Next, choose a filename for your new SCAD project. You can reopen it later with Open SCAD.|Välj ett filnamn för ditt nya SCAD-projekt i nästa steg. Du kan öppna det igen med Öppna SCAD.
+Your brief and notes are stored locally for this file.|Beskrivningen och anteckningarna sparas lokalt för den här filen.
+Describe the part in one sentence to continue.|Beskriv delen med en mening för att fortsätta.
+Choose a new .scad filename to continue. Your description is still here.|Välj ett nytt .scad-filnamn för att fortsätta. Beskrivningen finns kvar.
+Edit brief|Ändra beskrivning
+01 · Collect|01 · Samla underlag
+02 · Review|02 · Granska
+03 · Confirm details|03 · Bekräfta detaljer
+Photos & video|Foton och video
+Capture with phone ↗|Använd mobilen ↗
+Notes & measurements|Anteckningar och mått
+Add known measurements, tolerances or assembly requirements.|Ange kända mått, toleranser eller monteringskrav.
+Optional. Scan a QR code to add references, or continue with just your brief.|Valfritt. Skanna QR-koden för att lägga till underlag eller fortsätt med bara beskrivningen.
+Open Review video and add the instructions to Notes. Videos are not included automatically.|Öppna Granska video och lägg till instruktionerna i anteckningarna. Videor tas inte med automatiskt.
+Ready for questions?|Redo för frågor?
+Check the summary and answer each question. You can type a value or choose an option.|Granska sammanfattningen och besvara frågorna. Skriv ett värde eller välj ett alternativ.
+Analyze references →|Analysera underlag →
+Analyze again|Analysera igen
+Reviewing…|Granskar…
+Reviewing references…|Granskar underlag…
+Checklist|Checklista
+Ready to generate · No open questions|Redo att skapa · Alla frågor besvarade
+No review yet.|Ingen granskning ännu.
+Your answer|Ditt svar
+Let AI decide|Låt AI välja
+Generate shares your answers, references, current code and parameters with Codex.|När du skapar modellen delas svar, underlag, aktuell kod och parametrar med Codex.
+Generate first draft →|Skapa första utkastet →
+Creating model…|Skapar modell…
+Generating model…|Skapar modell…
+Revise design →|Ändra modell →
+References changed. Analyze again to refresh the checklist. Matching answers will be restored.|Underlaget har ändrats. Analysera igen för att uppdatera checklistan. Svar på oförändrade frågor behålls.
+Add a brief, notes or a checked photo first.|Lägg till en beskrivning, anteckningar eller ett markerat foto först.
+Apply your code changes in Design first.|Tillämpa kodändringarna i Design först.
+Answer the highlighted question or choose Let AI decide.|Besvara den markerade frågan eller välj Låt AI välja.
+01 · Check the model|01 · Kontrollera modellen
+02 · Export|02 · Exportera
+03 · Slice & print|03 · Förbered och skriv ut
+Print notes|Utskriftsanteckningar
+Layer height|Lagerhöjd
+Local reminders only. Set both values in the slicer.|Endast lokala påminnelser. Ange båda värdena i slicern.
+Select at least one part above.|Välj minst en del ovan.
+Choose where to save your STL. You can open it in the slicer after export.|Välj var du vill spara STL-filen. Efter export kan du öppna den i slicern.
+Choose a filename for each part. The slicer shortcut opens only the last exported STL.|Välj ett filnamn per del. Genvägen till slicern öppnar bara den senast exporterade STL-filen.
+Saved. Open the last exported STL in your slicer, check the layer preview and start the print there.|Sparat. Öppna den senaste STL-filen i slicern, granska lagren och starta utskriften där.
+Updating print checks…|Kontrollerar utskriften…
+No printable preview. Check the selected parts or return to Design.|Ingen utskrivbar förhandsvisning. Kontrollera valda delar eller gå tillbaka till Design.
+Export again|Exportera igen
+Save STL…|Spara STL…
+← Back to Design|← Tillbaka till Design
+Open in Anycubic Slicer Next|Öppna i Anycubic Slicer Next
+Chat|Chatt
+Parameters|Parametrar
+Project|Projekt
+Adjust dimensions in Parameters or mark a point and describe a change. Continue to Final Form when ready.|Justera måtten under Parametrar eller markera en punkt och beskriv ändringen. Gå till Final Form när du är klar.
+Local project|Lokalt projekt
+Sign in with ChatGPT|Logga in med ChatGPT
+Check sign-in|Kontrollera inloggning
+Sign in for AI features, or check an existing session.|Logga in för AI-funktioner eller kontrollera din inloggning.
+Finish sign-in in your browser, then click Check.|Slutför inloggningen i webbläsaren och klicka på Kontrollera inloggning.
+ChatGPT connected|ChatGPT anslutet
+Not signed in|Inte inloggad
+Version History|Versionshistorik
+Review references|Granska underlag
+＋ Pick a point|＋ Välj punkt
+＋ Mark point|＋ Markera punkt
+Click a surface · Cancel|Klicka på en yta · Avbryt
+Remove point|Ta bort punkt
+Describe a change, e.g. move point 1 inwards by 2 mm.|Beskriv en ändring, t.ex. flytta punkt 1 inåt 2 mm.
+Send shares the message, brief, notes, checklist, SCAD, parameters, marked points and checked photos with Codex.|När du skickar delas meddelande, beskrivning, anteckningar, checklista, SCAD, parametrar, markerade punkter och valda foton med Codex.
+Send to Codex ↗|Skicka till Codex ↗
+Try offline|Testa offline
+Waiting for Codex…|Väntar på Codex…
+Preparing local example…|Förbereder lokalt exempel…
+Describe a change before sending.|Beskriv en ändring innan du skickar.
+Apply or discard your code edits first.|Tillämpa eller ångra kodändringarna först.
+Finish the current preview first.|Vänta tills förhandsvisningen är klar.
+Effects|Effekter
+Test Impact|Testa nedslag
+Loop Preview|Upprepa förhandsvisning
+Preview speed|Hastighet
+Flex on release|Fjädring vid släpp
+Impact dust|Damm vid nedslag
+Fragments|Fragment
+ASCII marks|ASCII-tecken
+Filament frizz|Filamentfibrer
+Off|Av
+Section|Snitt
+Finish|Yta
+Matte|Matt
+Satin|Halvmatt
+Light|Ljus
+Color|Färg
+Overhangs > 45°|Överhäng > 45°
+Print check|Utskriftskontroll
+Grid · 10 / 50 mm|Rutnät · 10 / 50 mm
+Perspective|Perspektiv
+Orthographic|Ortografisk
+Left drag · Orbit / Right drag · Pan / Wheel · Zoom|Vänsterdrag · Rotera / Högerdrag · Panorera / Hjul · Zooma
+Click a face to align|Klicka på en sida för att rikta in vyn
+Measure two points|Mät mellan två punkter
+Select first point|Välj första punkten
+Select second point|Välj andra punkten
+Fit|Anpassa
+Wireframe|Trådmodell
+Transparent|Genomskinlig
+Drag to preview. Release to render. Shift for fine adjustment.|Dra för att förhandsvisa. Släpp för att rendera. Håll Skift för finjustering.
+Undo|Ångra
+Redo|Gör om
+Undo · Ctrl Z|Ångra · Ctrl Z
+Redo · Ctrl Y|Gör om · Ctrl Y
+Pin A|Fäst A
+Pin current parameters as reference|Fäst aktuella parametrar som referens
+Swap current and reference|Växla mellan aktuellt läge och referens
+Green added · Red removed|Grönt tillagt · Rött borttaget
+Diff|Skillnad
+Exit diff|Avsluta jämförelse
+Reset Defaults|Återställ
+Save variant|Spara variant
+Variant name|Variantnamn
+Replace variant?|Ersätt varianten?
+Variant saved · parameter values only|Variant sparad · endast parametervärden
+File changed · Reload|Filen har ändrats · Läs in igen
+Reload from disk? Unsaved edits and history will be discarded.|Läs in filen igen? Osparade ändringar och historik går förlorade.
+Apply to preview|Förhandsvisa ändringar
+Original file stays untouched|Originalfilen ändras inte
+Rendering…|Renderar…
+Rendering full resolution…|Renderar i full upplösning…
+Preview unavailable|Förhandsvisning saknas
+No difference|Ingen skillnad
+Cancelled|Avbrutet
+Select a part|Välj en del
+Sent to slicer|Skickat till slicern
+Sent to slicer. Review orientation, material and layers there before printing.|Skickat till slicern. Kontrollera riktning, material och lager där före utskrift.
+Scan with your phone|Skanna med mobilen
+Open Camera and scan this code. Choose a photo or video, then tap Send on your phone.|Öppna kameran och skanna koden. Välj ett foto eller en video och tryck på Skicka på mobilen.
+Same Wi-Fi · 10 minutes · 24 uploads. Keep the QR code private.|Samma wifi · 10 minuter · 24 uppladdningar. Dela inte QR-koden.
+Keep connected|Behåll anslutningen
+End session|Avsluta session
+Use local HTTP|Använd lokal HTTP
+Use HTTPS|Använd HTTPS
+Starting…|Startar…
+Checking HTTPS…|Kontrollerar HTTPS…
+Starting local HTTP…|Startar lokal HTTP…
+Scan for HTTPS · PeerJS handles pairing. Files go directly to this PC.|Skanna för HTTPS · PeerJS kopplar ihop enheterna. Filer skickas direkt till den här datorn.
+Review video|Granska video
+1 · Check frames and transcript|1 · Kontrollera bilder och transkribering
+Click frames to include or exclude them. Check the spoken measurements below. Click a timestamp to preview the closest frame.|Klicka på bilder för att välja eller välja bort dem. Kontrollera de upplästa måtten nedan. Klicka på en tidsstämpel för att visa närmaste bild.
+Transcript · edit uncertain measurements here|Transkribering · korrigera osäkra mått här
+Spoken language|Talat språk
+Auto-detect|Identifiera automatiskt
+Transcribe locally|Transkribera lokalt
+Draft instructions with Codex →|Skapa instruktioner med Codex →
+Drafting sends the transcript and selected frames to Codex. Audio stays on this PC.|Transkriberingen och valda bilder skickas till Codex. Ljudet stannar på datorn.
+2 · Add instructions to your project|2 · Lägg till instruktioner i projektet
+Use transcript instead|Använd transkriberingen i stället
+Editable instructions|Redigerbara instruktioner
+Add to message|Lägg till i meddelandet
+Add to notes|Lägg till i anteckningarna
+Transcribing locally…|Transkriberar lokalt…
+Drafting instructions in Codex…|Codex skapar instruktioner…
+Replace your edited transcript?|Ersätt den redigerade transkriberingen?
+Replace the current instructions with the transcript?|Ersätt nuvarande instruktioner med transkriberingen?
+No speech found. Enter the measurements manually.|Inget tal hittades. Ange måtten manuellt.
+Frames only · type the measurements and instructions above.|Endast bilder · skriv mått och instruktioner ovan.
+Take photo|Ta foto
+Photo library|Bildbibliotek
+Record video|Spela in video
+Choose video|Välj video
+Choose a photo or video. Use trusted Wi-Fi only.|Välj ett foto eller en video. Använd bara betrodda wifi-nät.
+Connecting to your PC…|Ansluter till datorn…
+Connected · Choose a photo or video to send to your PC.|Ansluten · Välj ett foto eller en video att skicka till datorn.
+Notes for this photo…|Anteckningar för fotot…
+Enter the measured value in mm, then drag on the photo. Tap a line to edit its value.|Ange måttet i mm och dra på bilden. Tryck på en linje för att ändra måttet.
+Enter the dimension in mm.|Ange måttet i mm.
+Length|Längd
+Depth|Djup
+Diameter|Diameter
+Radius|Radie
+Circle|Cirkel
+Arrow|Pil
+Send to PC|Skicka till datorn
+Save a copy|Spara en kopia
+Sending to PC…|Skickar till datorn…
+Saved to References. On your PC, check the photo to include it in the next request.|Sparat i Underlag. Markera fotot på datorn för att ta med det i nästa fråga.
+Up to 5 min · 2 GB. Say dimensions aloud and hold the calipers in view. Only audio and sampled frames go to the PC|Upp till 5 min · 2 GB. Läs upp måtten och håll skjutmåttet i bild. Bara ljud och utvalda bilder skickas till datorn
+over local HTTP|via lokal HTTP
+via direct WebRTC|direkt via WebRTC
+Play the clip to check the sound, then send it to your PC.|Spela upp klippet för att kontrollera ljudet och skicka det sedan till datorn.
+Send video references to PC|Skicka videounderlag till datorn
+Send frames only · no audio|Skicka bara bilder · utan ljud
+Allow camera and microphone access|Tillåt kamera och mikrofon
+Allow camera and microphone access.|Tillåt kamera och mikrofon.
+Open Settings → Apps → Chrome. Turn on Camera and Microphone, then come back here. If both are on, check permissions for this site in Chrome.|Öppna Inställningar → Appar → Chrome. Slå på Kamera och Mikrofon och gå sedan tillbaka hit. Om båda är på, kontrollera webbplatsens behörigheter i Chrome.
+Allow camera and microphone access for your browser in device settings and for this site in your browser.|Tillåt kamera och mikrofon för webbläsaren i enhetens inställningar och för den här sidan i webbläsaren.
+Try again|Försök igen
+Start recording|Starta inspelning
+Stop recording|Stoppa inspelning
+Cancel|Avbryt
+Discard|Kasta
+Preparing…|Förbereder…
+Say a few words to check the microphone.|Säg några ord för att testa mikrofonen.
+Speak to test your microphone. Start recording becomes available when the meter moves.|Prata för att testa mikrofonen. När mätaren rör sig kan du starta inspelningen.
+Mic signal detected · Up to 5 minutes|Mikrofonen fungerar · Upp till 5 minuter
+No recent mic signal. Check the meter.|Ingen mikrofonsignal. Kontrollera mätaren.
+Recording · Keep Capture open|Spelar in · Håll Capture öppet
+Tap Play to start the camera preview.|Tryck på Spela för att visa kamerabilden.
+Check the exact microphone track that will go to your PC.|Kontrollera ljudspåret som skickas till datorn.
+Play the audio below to check your measurements, then tap Send.|Lyssna på ljudet nedan för att kontrollera måtten och tryck sedan på Skicka.
+No microphone signal recorded. Discard and try again.|Ingen mikrofonsignal spelades in. Kasta inspelningen och försök igen.
+Reading the audio track…|Läser ljudspåret…
+Checking alternate audio tracks…|Kontrollerar andra ljudspår…
+Capture could not read this clip’s audio. Try another export or send frames only and enter the measurements on the PC.|Capture kunde inte läsa ljudet. Prova en annan export eller skicka bara bilder och ange måtten på datorn.
+Sending audio and frames…|Skickar ljud och bilder…
+Sending frames only…|Skickar bara bilder…
+Frames saved without audio. Enter notes in References.|Bilder sparade utan ljud. Lägg till anteckningar i Underlag.
+Saved in References. On your PC, select Review video, check the transcript and add it to your project.|Sparat i Underlag. Välj Granska video på datorn, kontrollera transkriberingen och lägg till den i projektet.`.split("\n").map(row=>row.split("|")));
+Object.assign(sv,{
+ "Parts":"Delar","Sign in with ChatGPT first":"Logga in med ChatGPT först",
+ "READY TO EDIT":"REDO ATT REDIGERA",
+ "Describe the change below. For a precise location, click Mark point and then a surface.":"Beskriv ändringen nedan. Klicka på Markera punkt och sedan på en yta för att ange en exakt plats.",
+ "Try offline raises the sample tray to 50 mm without contacting Codex.":"Testa offline höjer exempellådan till 50 mm utan att kontakta Codex.",
+ "Local HTTP is unencrypted. Only use trusted Wi-Fi.":"Lokal HTTP är okrypterad. Använd bara betrodda wifi-nät.",
+ "Include in the next request":"Ta med i nästa fråga","Edit photo":"Redigera foto",
+ "Select up to six photos":"Välj högst sex foton","Trim to 2 GB or less first.":"Korta först ned klippet till högst 2 GB.",
+ "Shift + drag for 10× finer steps":"Skift + dra för 10 gånger finare steg",
+ "Camera recording failed.":"Kunde inte spela in video.",
+ "Shorten the instructions first.":"Korta ned instruktionerna först.",
+ "Enter a transcript first.":"Ange en transkribering först.","Add a transcript first.":"Lägg till en transkribering först."
+});
+function translate(s){
+ if(lang!=="sv")return s;
+ if(s.includes("Kobra S1 · ")&&s.includes("Solid volume ≈ "))return s
+ .replace("Assembly bounds · select one part for individual fit","Hela modellen · välj en del för att kontrollera passformen")
+ .replace("Exceeds 250 mm","Överskrider 250 mm").replace("Within 250 mm per axis","Inom 250 mm per axel")
+ .replace("Solid volume","Volym").replace("Surface","Yta").replace("Overhangs","Överhäng")
+ .replace("of area","av ytan").replace("Current preview · assumes a closed mesh","Aktuell förhandsvisning · förutsätter en sluten modell");
+ const key=s.trim().replace(/\s+/g," ");
+ const result=Object.hasOwn(sv,key)?sv[key]:key
+ .replace(/^Analyze sends your brief, notes and (\d+) selected photos? to Codex\..*$/,"Beskrivning, anteckningar och valda foton ($1) skickas till Codex. Du får granska frågorna innan modellen skapas.")
+ .replace(/^(\d+) of (\d+) still to answer$/,"$1 av $2 frågor kvar")
+ .replace(/^(\d+) of (\d+) photos included\. Check up to 6\. Click an image to edit\./,"$1 av $2 foton valda. Välj högst 6. Klicka på en bild för att redigera.")
+ .replace(/Open Review video and add the instructions to Notes\. Videos are not included automatically\.$/,sv["Open Review video and add the instructions to Notes. Videos are not included automatically."])
+ .replace(/^References · /,"Underlag · ").replace(/^Export (\d+) STL files$/,"Exportera $1 STL-filer")
+ .replace(/^Photo (\d+)$/,"Foto $1").replace(/^Send to PC \(/,"Skicka till datorn (")
+ .replace(/^Sampling frame /,"Hämtar bild ").replace(/ frames selected$/," bilder valda")
+ .replace(/^YOU \//,"DU /").replace(/\.scad · Ready/,".scad · Klar").replace(/\.scad · Draft/,".scad · Utkast")
+ .replace(/^(V\d+) saved locally$/,"$1 sparad lokalt").replace(/^(V\d+) ready · Select to preview$/,"$1 klar · Välj för att förhandsvisa");
+ return key===result?s:s.replace(s.trim(),()=>result);
+}
+const desktop=!!document.getElementById("steps"),embedded=!desktop&&window.parent!==window;
+const system=(window.windowsLanguage||navigator.language||"en").split("-")[0]==="sv"?"sv":"en";
+let lang=system,mode="system",save,changed=false;
+const menu=document.createElement("select");
+menu.id="uiLanguage";menu.title="Language";menu.setAttribute("aria-label","Language");
+menu.style.cssText="font-size:13px;width:auto;max-width:128px;padding:5px;color:#f6ebda;background:#242425;border:1px solid #494949;border-radius:6px";
+menu.add(new Option("System default","system"));menu.add(new Option("Svenska","sv"));menu.add(new Option("English","en"));
+if(!embedded)document.querySelector(desktop?"#steps":"header").append(menu);
+const originals=new WeakMap();
+function localize(node){
+ const el=node.nodeType===3?node.parentElement:node;
+ if(!el||!el.closest||el.closest("script,style,svg,[data-verbatim],#params,#variant,#parts label,#projectName,#description,#notes,#messages .human,#questions legend,#photos img,#changes"))return;
+ if(node.nodeType===3){
+   if(el.matches("textarea,input")||!node.data.trim())return;
+   const source=originals.get(node)??node.data;
+   const next=translate(source);
+   if(next!==node.data){originals.set(node,source);node.data=next;}
+   return;
+ }
+ if(el.matches("option:not([value])"))el.value=el.textContent;
+ for(const attr of ["title","aria-label","placeholder"]){
+   if(!el.hasAttribute(attr)||el.closest("#questions")&&attr==="aria-label")continue;
+   const old=el.getAttribute(attr),cache=originals.get(el)||{};
+   const source=cache[attr]?.last===old?cache[attr].source:old,next=translate(source);
+   if(next!==old){cache[attr]={source,last:next};originals.set(el,cache);el.setAttribute(attr,next);}
+ }
+ for(const child of el.childNodes)localize(child);
+}
+function apply(value){
+ mode=["sv","en"].includes(value)?value:"system";
+ menu.value=mode;lang=mode==="system"?system:mode;
+ document.documentElement.lang=lang;
+ localize(document.body);
+ const speech=document.getElementById("language");
+ if(speech){
+   const names=new Intl.DisplayNames([lang],{type:"language"});
+   for(const o of speech.options)if(o.value!=="auto")o.textContent=names.of(o.value);
+ }
+}
+let previous="",last="",asked=false;
+function reset(){previous=last="";asked=false;}
+async function choose(value){
+ changed=true;reset();asked=true;apply(value);
+ try{
+   if(desktop)await save(mode);
+   else localStorage.setItem("cadaver.locale",mode);
+ }catch{alert(lang==="sv"?"Språkvalet kunde inte sparas.":"Could not save your language preference.");}
+}
+menu.onchange=()=>choose(menu.value);
+function detect(input){
+ const words=new Set(input.toLowerCase().match(/\p{L}+/gu)||[]);
+ const count=s=>s.split(" ").filter(w=>words.has(w)).length;
+ const a=count("jag vi den det här där en ett och med vill ska kan göra gör behöver på av för som är vara till mer inte längre större mindre bredare högre hålet lådan ändra från mått så att ha flytta delen min mellan två");
+ const b=count("we this that it the a an and with want should can make need on of for is are to more not longer larger smaller wider higher hole box change from so have move part my between two please would like");
+ return a>=3&&!b?"sv":b>=3&&!a?"en":"";
+}
+function sample(input){
+ if(embedded)return parent.Locale.sample(input);
+ if(asked||!input?.trim())return;
+ const value=input.trim().toLowerCase();
+ if(value===last)return;
+ const edit=last&&(value.startsWith(last)||last.startsWith(value));
+ last=value;
+ const candidate=detect(value);
+ if(!candidate||candidate===lang){previous="";return;}
+ if(edit||previous!==candidate){previous=candidate;return;}
+ asked=true;
+ const dialog=document.createElement("dialog");
+ dialog.dataset.verbatim="";dialog.lang=candidate;
+ dialog.style.cssText="max-width:min(360px,85vw);padding:20px;background:#232324;color:#fff0dc;border:1px solid #555;border-radius:12px";
+ const question=document.createElement("p");
+ question.textContent=candidate==="sv"?"Du verkar använda svenska. Vill du byta till svenska i CADAVER Labs?":"You seem to be using English. Switch CADAVER Labs to English?";
+ dialog.append(question);
+ for(const yes of [true,false]){
+   const b=document.createElement("button");
+   b.textContent=candidate==="sv"?(yes?"Byt till svenska":"Nej tack"):(yes?"Switch to English":"No thanks");
+   b.style.cssText="padding:10px;margin:4px;color:white;border:0;border-radius:6px;background:"+(yes?"#ba3329":"#454546");
+   b.onclick=()=>{dialog.close();if(yes)choose(candidate);};dialog.append(b);
+ }
+ dialog.onclose=()=>dialog.remove();document.body.append(dialog);dialog.showModal();
+}
+document.addEventListener("change",e=>{
+ if(e.target.matches("#briefInput,#refNotes,#promptText,#speechText,#note,#questions input"))sample(e.target.value);
+});
+let initial="system";
+if(!desktop){
+ try{initial=embedded?parent.Locale.language:localStorage.getItem("cadaver.locale");}catch{}
+ const hash=location.hash;
+ if(/:(sv|en)$/.test(hash)){initial=hash.slice(-2);history.replaceState(null,"",hash.slice(0,-3));}
+}
+apply(initial);
+new MutationObserver(records=>{
+ for(const r of records)if(r.type==="attributes")localize(r.target);else for(const n of r.addedNodes)localize(n);
+}).observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:["placeholder","title","aria-label"]});
+return {get language(){return lang;},get suffix(){return mode==="system"?"":":"+mode;},translate,sample,reset,detect,
+ init(value,writer){save=writer;if(!changed)apply(value);}};
+})();

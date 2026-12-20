@@ -109,6 +109,14 @@ impl Project {
     }
     fn api(&mut self, route: &str, v: Value) -> Result<Vec<u8>> {
         match route {
+            "locale" => {
+                let mode = v["mode"].as_str().unwrap_or("");
+                if !matches!(mode, "system" | "en" | "sv") { return Err("Invalid language".into()); }
+                let path = effects_path().with_file_name("language.txt");
+                fs::create_dir_all(path.parent().unwrap())?;
+                fs::write(path, mode)?;
+                Ok(b"{}".to_vec())
+            }
             "effects" => {
                 let path = effects_path();
                 let data = serde_json::to_vec(&v)?;
@@ -147,7 +155,7 @@ impl Project {
                 self.path = p;
                 self.last = None;
                 Ok(serde_json::to_vec(
-                    &json!({"welcome":route=="init" && std::env::args_os().nth(1).is_none(),"effects":effects,"name":self.path.file_stem().unwrap().to_string_lossy(),"code":code,"resume":self.resume.take(),"revision":self.revision()?,"variants":presets}),
+                    &json!({"locale":fs::read_to_string(effects_path().with_file_name("language.txt")).unwrap_or_default(),"welcome":route=="init" && std::env::args_os().nth(1).is_none(),"effects":effects,"name":self.path.file_stem().unwrap().to_string_lossy(),"code":code,"resume":self.resume.take(),"revision":self.revision()?,"variants":presets}),
                 )?)
             }
             "first-source" => {
@@ -481,6 +489,7 @@ fn main() -> Result<()> {
             "direct.js" => ("text/javascript",include_bytes!("../ui/direct.js").to_vec()),
             "qr.js" => ("text/javascript",include_bytes!("../ui/qr.js").to_vec()),
             "flow.js" => ("text/javascript",include_bytes!("../ui/flow.js").to_vec()),
+            "i18n.js" => ("text/javascript", include_bytes!("../ui/i18n.js").to_vec()),
             "app.js" => ("text/javascript", include_bytes!("../ui/app.js").to_vec()),
             "three.js" => (
                 "text/javascript",

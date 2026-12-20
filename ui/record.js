@@ -54,7 +54,7 @@
  }
  function stop(s){
   if(s!==session||!s.running)return;
-  s.running=false;begin.disabled=true;begin.textContent="Preparing…";
+  s.stopping=true;s.running=false;begin.disabled=true;begin.textContent="Preparing…";
   s.rec.stop();clearInterval(s.timer);
  }
  function review(s){
@@ -124,7 +124,7 @@
     el("level").value=Math.min(1,peak/10000);
     if(peak>32){
      s.last=performance.now();
-     if(!s.running&&s.rec.state==="inactive"&&begin.textContent==="Start recording"){
+     if(!s.running&&s.rec.state==="inactive"&&!s.stopping){
       begin.disabled=false;status.textContent="Mic signal detected · Up to 5 minutes";
      }
     }

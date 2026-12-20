@@ -148,6 +148,11 @@ fn listen(dir:PathBuf,ip:Ipv4Addr)->Result<String>{
                    .with_header(Header::from_bytes("X-Frame-Options","DENY").unwrap()));
                 continue;
             }
+            if r.url()=="/i18n.js" && r.method().as_str()=="GET"{
+                let _=r.respond(Response::from_data(include_bytes!("../ui/i18n.js").to_vec())
+                    .with_header(Header::from_bytes("Content-Type","text/javascript").unwrap()));
+                continue;
+            }
             if r.url()=="/media.js" && r.method().as_str()=="GET"{
                 let _=r.respond(Response::from_data(include_bytes!("../ui/media.js").to_vec())
                     .with_header(Header::from_bytes("Content-Type","text/javascript").unwrap()));

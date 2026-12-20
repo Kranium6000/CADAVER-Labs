@@ -11,7 +11,7 @@ const assert = require("node:assert/strict");
     page.on("pageerror", e=>{ errors.push(e); console.error(e); });
     await page.route("http://127.0.0.1/**", route=>{
       const r=route.request(), key=new URL(r.url()).pathname.slice(1);
-      if(["","app.js","three.js"].includes(key)) return route.fulfill({path:"ui/"+(key==="three.js"?"three.min.js":key||"index.html")});
+      if(["","i18n.js","app.js","three.js"].includes(key)) return route.fulfill({path:"ui/"+(key==="three.js"?"three.min.js":key||"index.html")});
       if(key==="effects"){settings=r.postDataJSON();return route.fulfill({json:{}});}
       if(key==="render") renders++;
       if(key==="init") return route.fulfill({json:{name:"Tray",effects:settings,code:fs.readFileSync("Tray.scad","utf8"),variants:{}}});
