@@ -42,7 +42,11 @@ async function api(route, body = {}, transfer) {
     headers,
     body: JSON.stringify(body),
   });
-  if (!r.ok) throw Error((await r.text()) || "OpenSCAD failed");
+  if (!r.ok){
+    const reason=(await r.text())||"OpenSCAD failed";
+    if(reason==="Sign in with ChatGPT first")showAccount(false);
+    throw Error(reason);
+  }
   if (transfer) {
     const length = Number(r.headers.get("content-length"));
     transfer(0);
@@ -2161,7 +2165,7 @@ async function startLab(saved){
   resetPhotos();
   originalSource=saved?.originalSource??project.code;
   $("projectName").textContent=project.name;
-  $("connection").textContent=chatConnected?"ChatGPT connected":"Working without ChatGPT";
+  $("connection").textContent="";
   $("promptText").value="";
   resetMark();
   selectedRev=0;
@@ -2187,7 +2191,7 @@ async function checkChat(){
 function connectAtLaunch(){
  const gate=$("startup"),actions=$("connectActions"),status=$("startupStatus");
  return new Promise(resolve=>{
-   const finish=()=>{gate.close();resolve();};
+   const finish=()=>{gate.close();showAccount(chatConnected);resolve();};
    const check=async()=>{
      actions.hidden=true;$("connectProgress").hidden=false;
      status.textContent="Checking ChatGPT…";
@@ -2213,19 +2217,38 @@ function connectAtLaunch(){
    check();
  });
 }
-async function account(login){
-  try{
-    if(login){
-      await api("lab-login");
-      $("connection").textContent="Finish sign-in in your browser, then click Check.";
-    }else{
-      chatConnected=await checkChat();
-      $("connection").textContent=chatConnected?"ChatGPT connected":"Not signed in";
-    }
-  }catch(e){ $("connection").textContent=e.message; }
+function showAccount(online){
+ chatConnected=online;
+ const button=$("accountMenu");
+ button.hidden=false;
+ button.dataset.online=String(online);
+ button.textContent=online?"•••":"Connect ChatGPT";
+ button.title=online?"More options":"Connect ChatGPT";
+ button.setAttribute("aria-label",button.title);
+ if(!online&&$("sessionMenu").matches(":popover-open"))$("sessionMenu").hidePopover();
 }
-$("login").onclick=()=>account(true);
-$("verify").onclick=()=>account(false);
+$("accountMenu").onclick=()=>{
+ if(!chatConnected){
+   $("startup").showModal();
+   connectAtLaunch();
+   return;
+ }
+ $("sessionError").textContent="";
+ $("sessionMenu").togglePopover();
+};
+$("disconnect").onclick=async()=>{
+ if(pendingTurn||reviewing||!$("modelWait").hidden){
+   $("sessionError").textContent="Wait for the current operation.";
+   return;
+ }
+ $("disconnect").disabled=true;
+ try{
+   await api("lab-logout");
+   showAccount(false);
+ }catch{
+   $("sessionError").textContent="Could not disconnect. Try again.";
+ }finally{$("disconnect").disabled=false;}
+};
 function elapsedLabel(started){
  const elapsed=Math.floor((Date.now()-started)/1000);
  return Math.floor(elapsed/60)+":"+String(elapsed%60).padStart(2,"0");
@@ -2254,6 +2277,7 @@ async function requestRevision(demo,fromReview=false){
   $("connection").textContent=demo?"Preparing local example…":"Waiting for Codex…";
   try{
     const row=await api(demo?"lab-demo":"lab-send",request);
+    if(!demo)showAccount(true);
     $("modelPhase").textContent="Saving model…";
     labRows.push(row);
     if(request.code===blankSource){

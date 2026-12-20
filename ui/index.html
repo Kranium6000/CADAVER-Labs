@@ -426,14 +426,18 @@ button:focus-visible,summary:focus-visible,input:focus-visible,textarea:focus-vi
 #approve{margin-left:auto}
 #export{margin-left:0;padding:7px 10px;border:1px solid #454448;background:#262628;color:#fff0d6}
 body.final :is(#export,#edit,#tool),body.intake #newProject{display:none}
-body.intake #updates,body.final #updates{margin-left:auto}
+body.intake #accountMenu,body.final #accountMenu{margin-left:auto}
 .kicker{color:#ff776a;letter-spacing:1.6px;font:600 12px monospace;text-transform:uppercase;display:block;margin-bottom:8px}
 #briefHint,#refCount,#questionCount,#printNext,#guide{line-height:1.5;color:#d4c8b9;font-size:14px}
 #briefError,#reviewStatus:not(:empty),#briefHint.warn{color:#ffab96}
 #workflow #description{max-height:80px;overflow:auto;overflow-wrap:anywhere}
-#accountSlot{margin-top:14px}#accountSlot button{font-size:13px;margin-right:8px}
-#accountSlot #connection{margin-top:4px}
-#accountBar .labTop{display:flex;flex-wrap:wrap}
+#accountMenu{color:#ffb39e}
+#accountMenu[data-online=true]{background:transparent;border-color:transparent;color:#cec8c2;font-weight:bold;letter-spacing:2px}
+#accountMenu[data-online=true]:hover{background:#343435}
+#sessionMenu{position:fixed;inset:auto 12px auto auto;top:82px;margin:0;padding:8px;background:#222224;color:ivory;border:1px solid #49494b;border-radius:10px;box-shadow:0 6px 24px #0006}
+#sessionMenu p:empty,#connection:empty{display:none}
+#sessionMenu p{max-width:260px}
+#composer #connection{line-height:1.4;margin-top:6px;max-height:80px;overflow:auto;color:#ffbeaa}
 #workflow .card .primary,#finishPanel button{width:100%;white-space:normal}
 #detailsReview section{margin:12px 0;padding:10px 0;border-top:1px solid #444}
 #detailsReview small{display:block;overflow-wrap:anywhere;margin:5px 0;color:#c1b9ae}
@@ -456,7 +460,7 @@ body.intake #updates,body.final #updates{margin-left:auto}
 #hidePanel{margin-left:auto}
 #chat #messages{min-height:135px}
 #chat #submitTurn{margin-left:auto}
-#chat #login{white-space:normal}
+
 #chat #composer textarea{height:64px}
 #chat #messages:empty{display:none}
 #finishPanel{padding:20px;line-height:1.5}#finishPanel h3{margin:18px 0 6px}
@@ -505,11 +509,12 @@ body.intake #updates,body.final #updates{margin-left:auto}
       Tools</button
     ><button id="edit" data-icon="M7 6l-6 6 6 6M17 6l6 6-6 6M14 3l-4 18">
       Code</button
-    ><button id="chatToggle">Hide panel</button><button id="approve">Final Form →</button><button id="updates" hidden>Updates</button
+    ><button id="chatToggle">Hide panel</button><button id="approve">Final Form →</button><button id="accountMenu" hidden>Connect ChatGPT</button><button id="updates" hidden>Updates</button
     ><button id="export" data-icon="M12 2v13m-5-5 5 5 5-5M3 15v6h18v-6">
       Export STL
     </button>
   </header>
+  <div popover id="sessionMenu"><button id="disconnect">Disconnect ChatGPT</button><p role="status" id="sessionError"></p></div>
   <dialog id="updatePanel">
     <button id="dismissUpdate">Close</button>
     <h2 id="updateVersion">CADAVER</h2>
@@ -547,7 +552,7 @@ body.intake #updates,body.final #updates{margin-left:auto}
 <div id="photoSlot"></div>
 <p id="refCount" role="status"></p>
 <label>Notes &amp; measurements<textarea id="refNotes" rows="4" maxlength="12000" placeholder="Add known measurements, tolerances or assembly requirements."></textarea></label>
-<div id="accountSlot"></div>
+
 </div><div class="card">
 <span class="kicker" id="reviewStep">02 · Review</span><h2 id="reviewTitle">Ready for questions?</h2>
 <p id="analysisHint"></p>
@@ -568,8 +573,7 @@ body.intake #updates,body.final #updates{margin-left:auto}
 <section id="chat">
   <div id="panelTabs"><button class="selected" id="chatTab">Chat</button><button id="layout">Parameters</button><button id="hidePanel" title="Hide panel · Tab">»</button></div>
   <h2 id="projectName">Project</h2><p id="guide"></p>
-  <div id="accountHome"><div id="accountBar"><div class="labTop"><button id="login">Sign in with ChatGPT</button><button id="verify">Check sign-in</button></div>
-  <div id="connection">Local project</div></div></div>
+
   <details id="historyBox"><summary>Version History</summary><div id="revisions"></div></details><details><summary>Checklist</summary><div id="checkSummary" class="reviewText"></div><button id="reviewAgain">Review references</button></details>
   <div id="messages"></div>
   <div class="labTop"><span>References</span><button id="pair">Capture</button></div>
@@ -578,6 +582,7 @@ body.intake #updates,body.final #updates{margin-left:auto}
     <div id="pointList"></div><button id="pickPoint">＋ Pick a point</button>
     <textarea id="promptText" placeholder="Describe a change, e.g. move point 1 inwards by 2 mm." maxlength="5000"></textarea>
     <small>Send shares the message, brief, notes, checklist, SCAD, parameters, marked points and checked photos with Codex.</small>
+    <div id="connection" role="status"></div>
     <div class="labTop"><button id="demoRun">Try offline</button><button id="submitTurn">Send to Codex ↗</button></div>
   </div>
 </section>

@@ -13,6 +13,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
       const r=route.request(), key=new URL(r.url()).pathname.slice(1);
       if(["","i18n.js","app.js","flow.js","three.js","qr.js","peerjs.min.js","direct.js","capture.html"].includes(key)) return route.fulfill({path:"ui/"+(key==="three.js"?"three.min.js":key||"index.html")});
       if(key==="portrait.png") return route.fulfill({contentType:"image/png",body:ico.subarray(ico.readUInt32LE(18),ico.readUInt32LE(18)+ico.readUInt32LE(14))});
+      if(key==="lab-logout"){connected=false;return route.fulfill({json:{}});}
       if(key==="lab-status")return route.fulfill({json:{connected}});
       if(key==="init") return route.fulfill({json:{id:"test",projects:[{id:"test",name:"Sample"}],name:"Tray",code,variants:{}}});
       if(key==="thumbnail"){thumbnail=r.postDataJSON().image;return route.fulfill({json:{}});}
@@ -34,6 +35,16 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await p.waitForFunction("!!previousFull && !busy");
     await p.waitForFunction(()=>document.querySelector("#projectList img")?.src.startsWith("data:image/jpeg;base64,/9j/"));
     assert(thumbnail.length>1000);
+    assert.equal(await p.innerText("#accountMenu"),"•••");
+    assert.equal(await p.locator("#accountSlot,#accountBar,#login,#verify").count(),0);
+    await p.click("#accountMenu");
+    await p.click("#disconnect");
+    await p.waitForSelector('#accountMenu[data-online="false"]');
+    assert.equal(await p.innerText("#accountMenu"),"Connect ChatGPT");
+    connected=true;
+    await p.click("#accountMenu");
+    await p.waitForSelector('#accountMenu[data-online="true"]');
+    assert(!await p.isVisible("#startup"));
     await p.evaluate(()=>{
       Locale.sample("Jag vill ha en mindre låda");
       Locale.sample("Jag vill ha en mindre låda");

@@ -162,6 +162,12 @@ pub fn run(path:PathBuf,route:&str,v:Value)->Result<Vec<u8>>{
         cli()?.arg("login").spawn()?;
         return Ok(b"{}".to_vec());
     }
+    if route=="lab-logout"{
+        let mut session=ServerProcess::start()?;
+        session.until=Instant::now()+Duration::from_secs(12);
+        session.call(2,"account/logout",Value::Null)?;
+        return Ok(b"{}".to_vec());
+    }
     if route=="lab-status"{
         let mut session=ServerProcess::start()?;
         session.until=Instant::now()+Duration::from_secs(10);
@@ -213,9 +219,11 @@ pub fn run(path:PathBuf,route:&str,v:Value)->Result<Vec<u8>>{
         s.generate(&json!(thread),&v,&dir,false,false)?
     };
     let next=answer["code"].as_str().ok_or("No SCAD returned")?;
-    if next.trim().is_empty() || next.len()>120000 || ["include","import","surface","use","dxf_"].iter()
+    if next.trim().is_empty(){return Err("Codex returned empty model code. Your original is unchanged. Try generating again.".into());}
+    if next.len()>120000{return Err("The generated model exceeds the code size limit. Your original is unchanged. Try a simpler design.".into());}
+    if ["include","import","surface","use","dxf_"].iter()
         .any(|k|next.split(|c:char|!c.is_alphanumeric() && c!='_').any(|w|w==*k || w.starts_with("dxf_"))) {
-        return Err("Lab needs a self-contained SCAD response. Original preserved.".into());
+        return Err("The generated code triggered the external file check. Your original is unchanged. Ask Codex for a single SCAD file without imports.".into());
     }
     let i=rows.len()+1;
     answer["index"]=json!(i);

@@ -170,7 +170,7 @@ function setStage(i){
  $("approve").hidden=i!==2;
  $("finishPanel").hidden=i!==3;$("description").textContent=$("briefInput").value;
  $("workflow").scrollTop=0;
- $(i===1?"accountSlot":"accountHome").append($("accountBar"));
+
  if(i===1)$("photoSlot").append($("photos"));else $("composer").before($("photos"));
  if(i===3){
    $("printParts").append($("parts"));$("launchSlot").append($("slicer"));
@@ -296,6 +296,7 @@ $("generate").onclick=async()=>{
  if(labRows.length>n){
    $("reviewStatus").textContent="";setStage(2);persistFlow();
  }else $("reviewStatus").textContent=$("connection").textContent;
+ $("connection").textContent="";
 };
 $("layout").onclick=()=>document.body.classList.add("params");
 $("backChat").onclick=()=>document.body.classList.remove("params");
