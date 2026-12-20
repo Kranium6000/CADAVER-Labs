@@ -131,6 +131,22 @@ const shadowKernel=T.ShaderChunk.shadowmap_pars_fragment.replace(
     vec3 plane=cross(dFdx(receiver),dFdy(receiver));
     vec2 depthSlope=-plane.xy*sign(plane.z)/max(abs(plane.z),1e-8);
     depthSlope*=min(1.,.002/max(length(depthSlope),1e-8));
+    // Estimate blocker separation in the directional light's depth range.
+    // Contacts retain the smooth texel kernel. Distant shadows spread out.
+    float gapSum=0.,blockers=0.;
+    for(int by=-1;by<=1;by++){
+      for(int bx=-1;bx<=1;bx++){
+        vec2 probe=floor(sampleCell+vec2(float(bx),float(by))*10.)+.5;
+        float zBlock=unpackRGBAToDepth(texture2D(shadowMap,probe/shadowMapSize));
+        float gap=shadowCoord.z+dot(depthSlope,probe-sampleCell)-zBlock;
+        float hit=smoothstep(.002,.012,gap);
+        gapSum+=hit*max(gap,0.);
+        blockers+=hit;
+      }
+    }
+    float spread=clamp(gapSum/max(1.,blockers)*shadowMapSize.x*.065-1.6,0.,15.);
+    float angle=6.2831853*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+    vec2 disk=vec2(cos(angle),sin(angle));
     vec2 origin=floor(sampleCell)+0.5;
     float sumWeight=0.0;
     shadow=0.0;
@@ -139,6 +155,13 @@ const shadowKernel=T.ShaderChunk.shadowmap_pars_fragment.replace(
         vec2 tap=origin+vec2(float(sx),float(sy));
         vec2 delta=tap-sampleCell;
         float weight=max(0.0,1.0-dot(delta,delta)/12.25);
+        if(spread>.01){
+          float radius=sqrt((float((sy+3)*7+sx+3)+.5)/49.);
+          disk=mat2(-.737369,.67549,-.67549,-.737369)*disk;
+          tap=floor(tap+disk*spread*radius)+.5;
+          delta=tap-sampleCell;
+          weight=mix(weight,1.-.55*radius*radius,smoothstep(.5,4.,spread));
+        }
         weight*=weight;
         shadow+=weight*texture2DCompare(shadowMap,tap/shadowMapSize,shadowCoord.z+dot(depthSlope,delta));
         sumWeight+=weight;
@@ -537,7 +560,7 @@ function studioLighting(){
 const creaseLines=new WeakMap(),patinaFields=new WeakMap();
 function patinaField(g){
   if(patinaFields.has(g))return patinaFields.get(g);
-  const n=144,tiles=12,width=n*tiles,values=new Uint8Array(n*n*n);
+  const n=144,tiles=12,width=n*tiles,values=new Uint8Array(n*n*n*4);
   const size=g.boundingBox.getSize(new V()),scale=(n-2)/Math.max(.001,size.x,size.y,size.z);
   const low=g.boundingBox.min.clone().addScalar(-1/scale);
   const lines=creaseLines.get(g),pos=g.attributes.position.array;
@@ -554,14 +577,22 @@ function patinaField(g){
           const d2=(iy-y)**2+(iz-z)**2;
           for(let ix=Math.max(0,Math.ceil(x-3));ix<=Math.min(n-1,x+3);ix++){
             const falloff=1-(d2+(ix-x)**2)/9;
-            const idx=row+iy*width+ix;
-            if(falloff>0)values[idx]=Math.max(values[idx],Math.round(strength*falloff**3));
+            const idx=4*(row+iy*width+ix);
+            // Store the vector from the nearest crease, including a one-cell
+            // margin for interpolation. Alpha carries the stain density.
+            const density=Math.round(strength*Math.max(0,falloff)**4);
+            if(density>values[idx+3] || (!values[idx] && falloff>0)){
+              values[idx]=128+Math.round(40*(ix-x));
+              values[idx+1]=128+Math.round(40*(iy-y));
+              values[idx+2]=128+Math.round(40*(iz-z));
+              values[idx+3]=density;
+            }
           }
         }
       }
     }
   }
-  const map=new T.DataTexture(values,width,width,renderer.capabilities.isWebGL2?T.RedFormat:T.LuminanceFormat);
+  const map=new T.DataTexture(values,width,width,T.RGBAFormat);
   map.minFilter=map.magFilter=T.LinearFilter;map.needsUpdate=true;
   const field={map,low,scale};
   patinaFields.set(g,field);
@@ -606,21 +637,25 @@ function polishedBone(shader){
     uniform sampler2D stainMap;
     uniform vec3 stainLow;
     uniform float stainScale,stainAmount;
-    float stainSlice(vec2 xy,float layer){
+    vec4 stainSlice(vec2 xy,float layer){
       vec2 tile=vec2(mod(layer,12.),floor(layer/12.));
-      return texture2D(stainMap,(144.*tile+xy+.5)/1728.).r;
+      return texture2D(stainMap,(144.*tile+xy+.5)/1728.);
     }
   `+shader.fragmentShader.replace("float relief=bundles",`
     vec3 loc=clamp((boneP-stainLow)*stainScale,vec3(0.),vec3(143.));
     float layer=floor(loc.z);
-    float sheltered=mix(stainSlice(loc.xy,layer),stainSlice(loc.xy,min(143.,layer+1.)),fract(loc.z));
-    float patina=clamp(stainAmount*sheltered*(1.55+.45*marrow+.3*growth),0.,1.);
+    vec4 creaseData=mix(stainSlice(loc.xy,layer),stainSlice(loc.xy,min(143.,layer+1.)),fract(loc.z));
+    // Reject creases lying behind a parallel face (e.g. raised text).
+    vec3 creaseOffset=(255.*creaseData.rgb-128.)/40.;
+    float separation=abs(dot(creaseOffset,normalize(cutNormal)));
+    float sheltered=creaseData.a*(1.-smoothstep(.035,.31,separation));
+    float patina=clamp(stainAmount*sheltered*(1.13+.33*marrow+.21*growth),0.,1.);
     float endGrain=abs(dot(normalize(cutNormal),axisBone));
     float cutTone=smoothstep(.15,.95,endGrain+.16*marrow);
     pitDepth*=.085+.4*patina;
     bundles*=.22+.35*patina;
-    diffuseColor.rgb*=mix(vec3(1.05,1.115,1.21),vec3(.99,1.01,1.035),cutTone);
-    diffuseColor.rgb*=mix(vec3(1.),vec3(.62,.44,.28),patina);
+    diffuseColor.rgb*=mix(vec3(1.12,1.21,1.32),vec3(1.01,1.025,1.07),cutTone);
+    diffuseColor.rgb*=mix(vec3(1.),vec3(.68,.49,.32),patina);
     float relief=bundles`).replace("roughnessFactor=clamp(roughnessFactor+",
     "roughnessFactor=clamp(roughnessFactor+.32*patina+.045*cutTone+")
     .replace(".32,.96);",".19,.96);")
@@ -776,7 +811,7 @@ function style() {
   if((bevel||polished)&&!mesh.geometry.attributes.edgeMM)prepareBevel(mesh.geometry);
   stainAmount.value=+$("patina").value/100;
   m.envMap=m.vertexColors||$("wire").checked||$("ghost").checked?null:studioLighting();
-  m.envMapIntensity=polished ? .85 : .46;
+  m.envMapIntensity=polished ? .62 : .46;
   m.onBeforeCompile=bone? (bevel?bevelBone:boneSurface):(bevel?bevelPlain:softenShadow);
   if(polished){
     m.userData.polishGeometry=mesh.geometry;

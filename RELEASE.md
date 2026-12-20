@@ -2,3 +2,4 @@ Bone now combines spatially varying roughness, deeper pores, directional fibre h
 Visual bevel softens sharp edges in the viewport. Adjust it in Appearance from 0 to 0.40 mm. The default width is 0.12 mm. Exported geometry is unchanged.
 Bone fibres now curve with local growth and pore density varies across the model. Slope-aware shadow filtering and stable dithering reduce visible bands in the preview.
 Polished bone adds a smoother finish, directional cut tones and adjustable patina in recesses. Choose it under Settings > Appearance > Finish. Studio reflections and finer soft shadows improve the preview. No change to exported geometry.
+Keep raised faces clean by rejecting creases behind them. Cast shadows soften as the distance from the casting surface increases.

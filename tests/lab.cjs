@@ -192,7 +192,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
       if($("patinaRow").hidden||stainAmount.value!==0||mesh.material.onBeforeCompile!==polishedBone)
         throw Error("Polished bone without bevel");
       const g=mesh.geometry,field=patinaField(g);
-      if(!field.map.image.data.some(x=>x>100))throw Error("Missing tray recesses");
+      if(!field.map.image.data.some((x,i)=>i%4===3&&x>100))throw Error("Missing tray recesses");
       $("bevel").value=.12;$("patina").value=58;applyView();
       if(preferences().finish!=="Polished bone"||preferences().patina!=="58"||
         stainAmount.value!==.58||mesh.material.onBeforeCompile!==polishedBevel||
@@ -204,6 +204,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
     const polishedView=await p.locator("#view").screenshot();
     assert(!plainView.equals(polishedView));
     const comparison=await browser.newPage();
+    await comparison.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*2})));
     await comparison.setContent('<style>body{margin:0}img{display:block}</style>'+
       [plainView,polishedView].map(b=>'<img src="data:image/png;base64,'+b.toString("base64")+'">').join(""));
     await comparison.locator("body").screenshot({path:"Frizz.png"});
