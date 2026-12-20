@@ -111,6 +111,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await p.evaluate(()=>{
       const sample=new T.BoxGeometry(10,10,10).toNonIndexed(),before=sample.attributes.position.array.slice();
       prepareBevel(sample);
+      if(creaseLines.get(sample).length)throw Error("Convex cube should have no patina");
       const tilt=sample.attributes.edgeTilt.array;
       for(let j=0;j<tilt.length;j+=9){
         if(tilt.slice(j,j+3).filter(x=>x===127).length!==2)throw Error("Box edge or coplanar diagonal error");
@@ -184,7 +185,29 @@ const fs=require("fs"), assert=require("node:assert/strict");
       draw();
       if(!Number.isFinite(best))throw Error("Missing frizz");
     });
-    await p.locator("#view").screenshot({path:"Frizz.png"});
+    const plainView=await p.locator("#view").screenshot();
+    await p.evaluate(()=>{
+      const pos=mesh.geometry.attributes.position.array,before=pos.slice();
+      $("finish").value="Polished bone";$("bevel").value=0;$("patina").value=0;applyView();
+      if($("patinaRow").hidden||stainAmount.value!==0||mesh.material.onBeforeCompile!==polishedBone)
+        throw Error("Polished bone without bevel");
+      const g=mesh.geometry,field=patinaField(g);
+      if(!field.map.image.data.some(x=>x>100))throw Error("Missing tray recesses");
+      $("bevel").value=.12;$("patina").value=58;applyView();
+      if(preferences().finish!=="Polished bone"||preferences().patina!=="58"||
+        stainAmount.value!==.58||mesh.material.onBeforeCompile!==polishedBevel||
+        patinaField(g)!==field||mesh.material.roughness!==.26)throw Error("Polished controls");
+      if(renderer.capabilities.isWebGL2&&renderer.extensions.has("EXT_color_buffer_float")&&!mesh.material.envMap)
+        throw Error("Missing studio reflection");
+      if(before.some((v,i)=>pos[i]!==v))throw Error("Polish modified positions");
+    });
+    const polishedView=await p.locator("#view").screenshot();
+    assert(!plainView.equals(polishedView));
+    const comparison=await browser.newPage();
+    await comparison.setContent('<style>body{margin:0}img{display:block}</style>'+
+      [plainView,polishedView].map(b=>'<img src="data:image/png;base64,'+b.toString("base64")+'">').join(""));
+    await comparison.locator("body").screenshot({path:"Frizz.png"});
+    await comparison.close();
     await p.evaluate(()=>{zoom=1.1;box.getCenter(target);draw();});
     await p.screenshot({path:"Bone.png"});
     await p.evaluate(()=>{zoom=18;draw();});

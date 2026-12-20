@@ -108,7 +108,8 @@ renderer.localClippingEnabled = true;
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = T.PCFShadowMap;
 key.castShadow = true;
-key.shadow.mapSize.set(2048, 2048);
+const shadowSize=Math.min(3072,renderer.capabilities.maxTextureSize);
+key.shadow.mapSize.set(shadowSize,shadowSize);
 key.shadow.radius=1.65;
 key.shadow.normalBias = 0.18;
 key.shadow.bias = -0.00042;
@@ -133,11 +134,11 @@ const shadowKernel=T.ShaderChunk.shadowmap_pars_fragment.replace(
     vec2 origin=floor(sampleCell)+0.5;
     float sumWeight=0.0;
     shadow=0.0;
-    for(int sy=-2;sy<=2;sy++){
-      for(int sx=-2;sx<=2;sx++){
+    for(int sy=-3;sy<=3;sy++){
+      for(int sx=-3;sx<=3;sx++){
         vec2 tap=origin+vec2(float(sx),float(sy));
         vec2 delta=tap-sampleCell;
-        float weight=max(0.0,1.0-dot(delta,delta)/6.25);
+        float weight=max(0.0,1.0-dot(delta,delta)/12.25);
         weight*=weight;
         shadow+=weight*texture2DCompare(shadowMap,tap/shadowMapSize,shadowCoord.z+dot(depthSlope,delta));
         sumWeight+=weight;
@@ -503,6 +504,70 @@ $("measure").onclick = () => {
 };
 // Model-space grain stays attached while orbiting. Derivative filtering
 // fades detail below pixel size. Nothing here changes the exported triangles.
+// Linear HDR studio. Three prefilters the equirectangular map into roughness
+// levels for MeshStandardMaterial. Keep it out of the viewport background.
+let studioMap=null;
+function studioLighting(){
+  if(studioMap)return studioMap;
+  if(!renderer.capabilities.isWebGL2 || !renderer.extensions.has("EXT_color_buffer_float"))return null;
+  const w=512,h=256,data=new Uint16Array(w*h*4);
+  for(let y=0;y<h;y++){
+    const latitude=Math.PI*((y+.5)/h-.5),r=Math.cos(latitude),z=Math.sin(latitude);
+    for(let x=0;x<w;x++){
+      const lon=2*Math.PI*((x+.5)/w-.5),u=r*Math.cos(lon),v=r*Math.sin(lon);
+      const panel=Math.pow(Math.max(0,-.52*u-.72*v+.46*z),20)*4.6;
+      const strip=Math.pow(Math.max(0,.82*u+.31*v+.48*z),54)*8.5;
+      const base=.055+.11*Math.max(z,0);
+      const offset=4*(y*w+x);
+      data[offset]=T.DataUtils.toHalfFloat(base+panel+strip*.84);
+      data[offset+1]=T.DataUtils.toHalfFloat(base+panel*.96+strip*.94);
+      data[offset+2]=T.DataUtils.toHalfFloat(base+panel*.88+strip);
+      data[offset+3]=0x3c00;
+    }
+  }
+  studioMap=new T.DataTexture(data,w,h,T.RGBAFormat,T.HalfFloatType);
+  studioMap.mapping=T.EquirectangularReflectionMapping;
+  studioMap.minFilter=studioMap.magFilter=T.LinearFilter;
+  studioMap.needsUpdate=true;
+  return studioMap;
+}
+
+// One continuous field per solid. Rasterise inward creases into a small
+// volume so the stain crosses triangle boundaries without diagonal seams.
+const creaseLines=new WeakMap(),patinaFields=new WeakMap();
+function patinaField(g){
+  if(patinaFields.has(g))return patinaFields.get(g);
+  const n=144,tiles=12,width=n*tiles,values=new Uint8Array(n*n*n);
+  const size=g.boundingBox.getSize(new V()),scale=(n-2)/Math.max(.001,size.x,size.y,size.z);
+  const low=g.boundingBox.min.clone().addScalar(-1/scale);
+  const lines=creaseLines.get(g),pos=g.attributes.position.array;
+  const a=new V(),b=new V();
+  for(let k=0;k<lines.length;k+=3){
+    a.fromArray(pos,lines[k]*3).sub(low).multiplyScalar(scale);
+    b.fromArray(pos,lines[k+1]*3).sub(low).multiplyScalar(scale).sub(a);
+    const steps=Math.max(1,Math.ceil(b.length()*1.5)),strength=lines[k+2];
+    for(let j=0;j<=steps;j++){
+      const t=j/steps,x=a.x+b.x*t,y=a.y+b.y*t,z=a.z+b.z*t;
+      for(let iz=Math.max(0,Math.ceil(z-3));iz<=Math.min(n-1,z+3);iz++){
+        const row=iz%tiles*n+Math.floor(iz/tiles)*width*n;
+        for(let iy=Math.max(0,Math.ceil(y-3));iy<=Math.min(n-1,y+3);iy++){
+          const d2=(iy-y)**2+(iz-z)**2;
+          for(let ix=Math.max(0,Math.ceil(x-3));ix<=Math.min(n-1,x+3);ix++){
+            const falloff=1-(d2+(ix-x)**2)/9;
+            const idx=row+iy*width+ix;
+            if(falloff>0)values[idx]=Math.max(values[idx],Math.round(strength*falloff**3));
+          }
+        }
+      }
+    }
+  }
+  const map=new T.DataTexture(values,width,width,renderer.capabilities.isWebGL2?T.RedFormat:T.LuminanceFormat);
+  map.minFilter=map.magFilter=T.LinearFilter;map.needsUpdate=true;
+  const field={map,low,scale};
+  patinaFields.set(g,field);
+  g.addEventListener("dispose",()=>{map.dispose();patinaFields.delete(g);});
+  return field;
+}
 const grainAmount={value:.65},bonePores={value:.58},boneFibres={value:.52},boneScatter={value:.55};
 // Add a directional lobe and a warm, wrapped diffusion approximation to
 // each shadowed light. Keep the existing standard material for the base.
@@ -528,6 +593,41 @@ const boneLighting=T.ShaderChunk.lights_fragment_begin.replace(
        diffusion*(.22*boneScatter)*(1.-.30*pitDepth);
   }`);
 
+const stainAmount={value:.58};
+function polishedBone(shader){
+  boneSurface(shader);
+  const field=patinaField(this.userData.polishGeometry);
+  Object.assign(shader.uniforms,{stainAmount,stainMap:{value:field.map},
+    stainLow:{value:field.low},stainScale:{value:field.scale}});
+  shader.vertexShader="varying vec3 cutNormal;\n"+shader.vertexShader.replace("#include <begin_vertex>",
+    "#include <begin_vertex>\ncutNormal=normal;");
+  shader.fragmentShader=`
+    varying vec3 cutNormal;
+    uniform sampler2D stainMap;
+    uniform vec3 stainLow;
+    uniform float stainScale,stainAmount;
+    float stainSlice(vec2 xy,float layer){
+      vec2 tile=vec2(mod(layer,12.),floor(layer/12.));
+      return texture2D(stainMap,(144.*tile+xy+.5)/1728.).r;
+    }
+  `+shader.fragmentShader.replace("float relief=bundles",`
+    vec3 loc=clamp((boneP-stainLow)*stainScale,vec3(0.),vec3(143.));
+    float layer=floor(loc.z);
+    float sheltered=mix(stainSlice(loc.xy,layer),stainSlice(loc.xy,min(143.,layer+1.)),fract(loc.z));
+    float patina=clamp(stainAmount*sheltered*(1.55+.45*marrow+.3*growth),0.,1.);
+    float endGrain=abs(dot(normalize(cutNormal),axisBone));
+    float cutTone=smoothstep(.15,.95,endGrain+.16*marrow);
+    pitDepth*=.085+.4*patina;
+    bundles*=.22+.35*patina;
+    diffuseColor.rgb*=mix(vec3(1.05,1.115,1.21),vec3(.99,1.01,1.035),cutTone);
+    diffuseColor.rgb*=mix(vec3(1.),vec3(.62,.44,.28),patina);
+    float relief=bundles`).replace("roughnessFactor=clamp(roughnessFactor+",
+    "roughnessFactor=clamp(roughnessFactor+.32*patina+.045*cutTone+")
+    .replace(".32,.96);",".19,.96);")
+    .replace("normal-.049*slope","normal-.018*slope")
+    .replace("grainAmount*(vein-.5)*vec3(.13,.21,.29)","grainAmount*(vein-.5)*vec3(.055,.105,.17)");
+}
+function polishedBevel(shader){polishedBone.call(this,shader);bevelShader(shader);}
 function boneSurface(shader){
   softenShadow(shader);
   Object.assign(shader.uniforms,{grainAmount,bonePores,boneFibres,boneScatter});
@@ -603,6 +703,7 @@ function boneSurface(shader){
 function prepareBevel(g){
   const pos=g.attributes.position.array,norm=g.attributes.normal.array;
   const count=pos.length/3,dist=new Float32Array(pos.length),weights=new Int8Array(pos.length);
+  const creases=[];
   const keys=new Map(),edges=new Map(),ids=new Uint32Array(count);
   for(let i=0;i<count;i++){
     const j=i*3,key=pos[j]+","+pos[j+1]+","+pos[j+2];
@@ -622,10 +723,12 @@ function prepareBevel(g){
       edges.delete(key);
       na.fromArray(norm,i*3);nb.fromArray(norm,other*3);
       const cosine=na.dot(nb);
-      if(cosine>.9063||cosine<-.985)continue;
+      if(cosine>.99||cosine<-.985)continue;
       a.fromArray(pos,u*3);b.fromArray(pos,v*3).sub(a).normalize();
       c.fromArray(pos,other*3).sub(a);
       const direction=Math.sign(-c.dot(na));
+      if(direction<0)creases.push(u,v,Math.round(255*Math.sqrt(Math.min(1,1-cosine))));
+      if(cosine>.9063)continue;
       const amount=direction*Math.round(127*Math.min(1,Math.sqrt((1-cosine)/(1+cosine))));
       for(const vertex of [i+k,other]){
         const col=vertex%3,offset=(vertex-col)*3+col;
@@ -635,6 +738,7 @@ function prepareBevel(g){
       }
     }
   }
+  creaseLines.set(g,new Uint32Array(creases));
   g.setAttribute("edgeMM",new T.BufferAttribute(dist,3));
   g.setAttribute("edgeTilt",new T.BufferAttribute(weights,3,true));
 }
@@ -664,18 +768,26 @@ function style() {
   let m = mesh.material;
   m.vertexColors = mesh.userData.diff || $("over").checked;
   m.color.set(m.vertexColors ? "white" : $("color").value);
-  const bone=$("finish").selectedIndex===3&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked;
+  const bone=$("finish").selectedIndex>=3&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked;
   bevelWidth.value=+$("bevel").value;
   $("bevelValue").textContent=bevelWidth.value.toFixed(2)+" mm";
   const bevel=bevelWidth.value>0&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked&&!measuring&&!$("axis").selectedIndex&&!mesh.userData.draft;
-  if(bevel&&!mesh.geometry.attributes.edgeMM)prepareBevel(mesh.geometry);
-  m.onBeforeCompile=bone?(bevel?bevelBone:boneSurface):(bevel?bevelPlain:softenShadow);
+  const polished=bone&&$("finish").selectedIndex===4&&!mesh.userData.draft;
+  if((bevel||polished)&&!mesh.geometry.attributes.edgeMM)prepareBevel(mesh.geometry);
+  stainAmount.value=+$("patina").value/100;
+  m.envMap=m.vertexColors||$("wire").checked||$("ghost").checked?null:studioLighting();
+  m.envMapIntensity=polished ? .85 : .46;
+  m.onBeforeCompile=bone? (bevel?bevelBone:boneSurface):(bevel?bevelPlain:softenShadow);
+  if(polished){
+    m.userData.polishGeometry=mesh.geometry;
+    m.onBeforeCompile=bevel?polishedBevel:polishedBone;
+  }else delete m.userData.polishGeometry;
   grainAmount.value=+$("grain").value/100;
   bonePores.value=+$("poreDepth").value/100;
   boneFibres.value=+$("fibreStrength").value/100;
   boneScatter.value=+$("scattering").value/100;
   m.dithering=true;
-  m.roughness = [0.83,0.38,0.3,.68][$("finish").selectedIndex];
+  m.roughness = [0.83,0.38,0.3,.68,.26][$("finish").selectedIndex];
   m.metalness = $("finish").selectedIndex === 2 ? 0.53 : 0;
   m.wireframe = $("wire").checked;
   m.transparent = $("ghost").checked;
@@ -1510,7 +1622,8 @@ function display(buff, reset, added = null, draft = false) {
   floor.position.copy(grid.position);
   floor.position.z -= 0.01;
   const span = Math.max(.01,dims.length());
-  key.shadow.normalBias=span*.00095;
+  key.shadow.normalBias=span*1.14/shadowSize;
+  key.shadow.bias=-.46/shadowSize;
   key.position.copy(center).addScaledVector(new V(-1, -1, 2), span);
   key.target.position.copy(center);
   Object.assign(key.shadow.camera, {

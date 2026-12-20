@@ -79,6 +79,8 @@ Within build volume|Ryms i byggvolymen
 Enter a build size from 1 to 10000 mm. Reset to 250 mm.|Ange ett mått från 1 till 10000 mm. Måttet återställdes till 250 mm.
 Appearance|Utseende
 Bone|Ben
+Polished bone|Polerat ben
+Patina in recesses|Patina i fördjupningar
 Visual bevel|Visuell fasning
 Bone detail|Benstruktur
 Pore depth|Pordjup
