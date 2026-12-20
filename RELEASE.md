@@ -1,1 +1,1 @@
-The Brief sidebar now shows cached 3D previews and local edit times, with recently edited projects first. Open an older model once to generate its preview. Blank briefs use a placeholder. No models are rendered to populate the list at startup.
+Review measured dimensions, targets, estimates and assumptions with their sources before creating a model. Correct values and categories, then confirm the list. Reanalysis requires a fresh confirmation. Existing projects can run Analyze again to use the new review.

@@ -48,11 +48,42 @@ function referenceState(){
  $("reviewStep").textContent=flow.questions?"03 · Confirm details":"02 · Review";
  $("analyze").classList.toggle("primary",!flow.questions);
 }
+const kinds={measured:"Measured",target:"Target",estimated:"Estimated",assumption:"Assumption"};
+function renderDetails(){
+ const root=$("detailsReview");
+ root.replaceChildren();
+ if(!flow.details?.length)return;
+ add(root,"h3","Dimensions and assumptions");
+ const check=document.createElement("input");
+ check.type="checkbox";check.checked=!!flow.confirmed;
+ check.onchange=()=>{$("reviewStatus").textContent="";flow.confirmed=check.checked;answersState();later();};
+ for(const item of flow.details){
+   const section=add(root,"section");
+   add(section,"strong",item.label).dataset.verbatim="";
+   const origin=add(section,"small",item.source);origin.dataset.verbatim="";
+   const revised=add(section,"small","Edited by you");revised.hidden=!item.edited;
+   const controls=add(section,"div");
+   const kind=add(controls,"select");
+   for(const [key,name] of Object.entries(kinds))option(kind,name,key);
+   section.dataset.kind=kind.value=item.kind;
+   const field=add(controls,"input");
+   field.type="text";field.value=item.value;field.maxLength=500;
+   field.placeholder="Enter a value including units";
+   for(const el of [kind,field])el.setAttribute("aria-label",item.label);
+   kind.onchange=field.oninput=()=>{
+     section.dataset.kind=item.kind=kind.value;item.value=field.value;
+     $("reviewStatus").textContent="";revised.hidden=false;item.edited=true;flow.confirmed=check.checked=false;
+     answersState();later();
+   };
+ }
+ const label=add(root,"label");label.append(check,"I have checked the values and assumptions");
+}
 function answersState(){
  const qs=flow.questions;
+ const unchecked=flow.details?.length&&!flow.confirmed;
  const left=qs?.filter(q=>!q.answer?.trim()).length;
- $("questionCount").textContent=!qs?"":left?left+" of "+qs.length+" still to answer":"Ready to generate · No open questions";
- $("checkSummary").textContent=[flow.note||"No review yet.",...(qs||[]).map(q=>q.label+" · "+(q.answer||"Open"))].join("\n");
+ $("questionCount").textContent=!qs?"":left?left+" of "+qs.length+" still to answer":unchecked?"Check the details before generating":"Ready to generate · No open questions";
+ $("checkSummary").textContent=[flow.note||"No review yet.",...(flow.details||[]).map(d=>d.label+" · "+d.value+" · "+Locale.translate(kinds[d.kind])),...(qs||[]).map(q=>q.label+" · "+(q.answer||"Open"))].join("\n");
 }
 function printState(){
  const exported=!$("slicer").hidden;
@@ -83,11 +114,13 @@ function persistFlow(){
 }
 function later(){clearTimeout(flowSaveTimer);flowSaveTimer=setTimeout(persistFlow,280);}
 function reviewData(){return {brief:$("briefInput").value.trim(),notes:$("refNotes").value.trim(),photos:[...attached]};}
-function contextData(){return {...reviewData(),summary:flow.note,answers:flow.questions?.map(q=>({question:q.label,answer:q.answer}))};}
+function contextData(){return {...reviewData(),summary:flow.note,details:flow.confirmed?flow.details:undefined,answers:flow.questions?.map(q=>({question:q.label,answer:q.answer}))};}
 function dirtyReview(){
  if(stageIndex===0 && $("briefInput").value.trim())briefState();
  if(flow.questions){
    flow.previous=flow.questions.filter(q=>q.answer?.trim());
+   flow.priorEdits=flow.details?.filter(d=>d.edited);
+   delete flow.details;delete flow.confirmed;
    delete flow.questions;delete flow.note;renderQuestions();
    $("reviewStatus").textContent="References changed. Analyze again to refresh the checklist. Matching answers will be restored.";
  }
@@ -98,7 +131,7 @@ for(const id of ["briefInput","refNotes"])$(id).oninput=dirtyReview;
 $("photos").addEventListener("change",dirtyReview);
 $("material").onchange=$("layer").onchange=later;
 function renderQuestions(){
- const root=$("questions");root.replaceChildren();referenceState();answersState();stepState();
+ const root=$("questions");root.replaceChildren();renderDetails();referenceState();answersState();stepState();
  $("generate").hidden=!flow.questions;
  $("analyze").textContent=flow.questions?"Analyze again":"Analyze references →";
  $("generate").textContent=project.code===blankSource?"Generate first draft →":"Revise design →";
@@ -234,10 +267,14 @@ $("analyze").onclick=async()=>{
  reviewing=true;stepState();$("open").disabled=$("newProject").disabled=true;
  $("reviewStatus").textContent="Reviewing references…";
  try{
-   const result=await api("lab-analyze",data);
+   const priorEdits=flow.details?.filter(d=>d.edited)||flow.priorEdits;
+   const result=await api("lab-analyze",{...data,priorEdits});
    if(JSON.stringify(data)!==JSON.stringify(reviewData()))throw Error("References changed. Analyze again.");
    const old=flow.questions||flow.previous||[];
    for(const q of result.questions)q.answer=old.find(x=>x.label===q.label)?.answer||"";
+   flow.details=result.details||[];flow.confirmed=false;
+   for(const d of flow.details)if(priorEdits?.some(x=>x.label===d.label&&x.value===d.value&&x.kind===d.kind))d.edited=true;
+   delete flow.priorEdits;
    flow.note=result.note;flow.questions=result.questions;delete flow.previous;
    renderQuestions();await persistFlow();$("reviewStatus").textContent="";$("reviewTitle").scrollIntoView({block:"nearest"});
  }catch(e){$("reviewStatus").textContent=e.message;}
@@ -246,6 +283,9 @@ $("analyze").onclick=async()=>{
 $("generate").onclick=async()=>{
  if(project.code!==blankSource&&$("code").value!==project.code.replace(/\r\n?/g,"\n"))return $("reviewStatus").textContent="Apply your code changes in Design first.";
  if(reviewing||pendingTurn||busy)return msg("Wait for the current operation.");
+ const empty=flow.details?.findIndex(d=>!d.value.trim());
+ if(empty>=0){$("reviewStatus").textContent="Enter a value including units";return $("detailsReview").querySelectorAll('input[type=text]')[empty].focus();}
+ if(flow.details?.length&&!flow.confirmed){$("reviewStatus").textContent="Check the details before generating";return $("detailsReview").querySelector("input[type=checkbox]").focus();}
  const missing=flow.questions.findIndex(q=>!q.answer?.trim());
  if(missing>=0){$("reviewStatus").textContent="Answer the highlighted question or choose Let AI decide.";$("questions").querySelectorAll("input")[missing].focus();return;}
  persistFlow();

@@ -435,6 +435,13 @@ body.intake #updates,body.final #updates{margin-left:auto}
 #accountSlot #connection{margin-top:4px}
 #accountBar .labTop{display:flex;flex-wrap:wrap}
 #workflow .card .primary,#finishPanel button{width:100%;white-space:normal}
+#detailsReview section{margin:12px 0;padding:10px 0;border-top:1px solid #444}
+#detailsReview small{display:block;overflow-wrap:anywhere;margin:5px 0;color:#c1b9ae}
+#detailsReview section>div{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+#detailsReview select,#detailsReview input[type=text]{min-width:0;flex:1 1 124px;padding:8px;background:#222224;color:inherit;border:1px solid #595959;border-radius:6px}
+#detailsReview [data-kind=assumption] select,#detailsReview [data-kind=estimated] select{color:#ffb589}
+#detailsReview label{display:flex;align-items:center;gap:8px}
+#detailsReview input[type=checkbox]{width:18px;height:18px;accent-color:#ba3329}
 #questions fieldset{min-width:0}#questions legend{font-weight:600;overflow-wrap:anywhere}
 #questions [aria-pressed=true],#photos .included{border-color:#ff7263;background:#392623}
 #photos>div{border:1px solid #434346;padding:5px;border-radius:8px}
@@ -545,7 +552,7 @@ body.intake #updates,body.final #updates{margin-left:auto}
 <span class="kicker" id="reviewStep">02 · Review</span><h2 id="reviewTitle">Ready for questions?</h2>
 <p id="analysisHint"></p>
 <button id="analyze" class="primary">Analyze references →</button>
-<p id="questionCount" aria-live="polite"></p><div id="questions"></div>
+<div id="detailsReview"></div><p id="questionCount" aria-live="polite"></p><div id="questions"></div>
 <button hidden id="generate" class="primary">Generate first draft →</button>
 <p id="reviewStatus" role="status"></p>
 </div></div></section></div>

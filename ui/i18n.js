@@ -1,6 +1,15 @@
 "use strict";
 window.Locale=(()=>{
-const sv=Object.fromEntries(`Bone fragments|Benfragment
+const sv=Object.fromEntries(`Dimensions and assumptions|Mått och antaganden
+Edited by you|Ändrat av dig
+Measured|Uppmätt
+Target|Önskat mått
+Estimated|Uppskattat
+Assumption|Antagande
+I have checked the values and assumptions|Jag har granskat värdena och antagandena
+Check the details before generating|Granska uppgifterna innan du skapar modellen
+Enter a value including units|Ange ett värde med enhet
+Bone fragments|Benfragment
 Dust particles|Dammpartiklar
 Smoke density|Röktäthet
 Smoke size|Rökstorlek
