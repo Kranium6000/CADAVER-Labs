@@ -12,6 +12,7 @@ for (const b of document.querySelectorAll("[data-icon]"))
       '"/></svg>',
   );
 const msg = (s) => {
+  if(document.body.classList.contains("intake") && (s==="Rendering…" || s.includes(".scad · Ready") || s.includes(".scad · Draft")))return;
   $("msg").textContent = $("msg").title = s;
 };
 $("msg").onclick = () => alert($("msg").title);

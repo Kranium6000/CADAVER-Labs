@@ -82,6 +82,7 @@ function later(){clearTimeout(flowSaveTimer);flowSaveTimer=setTimeout(persistFlo
 function reviewData(){return {brief:$("briefInput").value.trim(),notes:$("refNotes").value.trim(),photos:[...attached]};}
 function contextData(){return {...reviewData(),summary:flow.note,answers:flow.questions?.map(q=>({question:q.label,answer:q.answer}))};}
 function dirtyReview(){
+ if(stageIndex===0 && $("briefInput").value.trim())briefState();
  if(flow.questions){
    flow.previous=flow.questions.filter(q=>q.answer?.trim());
    delete flow.questions;delete flow.note;renderQuestions();
@@ -122,6 +123,8 @@ function setStage(i){
  if(i===3&&!previousFull&&!busy&&!difference)return msg("Render a valid model first. Check Code or return to an earlier version.");
  if(i===3&&(difference||busy||$("code").value!==project.code.replace(/\r\n?/g,"\n")))return msg("Finish preview and apply code changes before Final Form.");
  stageIndex=i;
+ if(i<2)msg(welcome?"New project":project.name+" · "+(i?"References":"Brief"));
+ else if(!busy)msg(project.name+(i===3?" · Final Form":" · Design"));
  phaseButtons.forEach((b,j)=>b.classList.toggle("active",i===j));
  const c=document.body.classList;
  c.toggle("intake",i<2);c.toggle("final",i===3);c.remove("params","focus");
