@@ -1924,7 +1924,7 @@ if(bridge) {
     $("install").disabled=true;
     try {
       window.cadaverCheckpoint=await api("checkpoint",{
-        lab:{originalSource,selectedRev,draft:$("promptText").value,anchor,photos:[...attached]},code:project.code,editor:$("code").value,params:snapshot(),baseline,
+        lab:{originalSource,selectedRev,draft:$("promptText").value,anchor,extraPoints,photos:[...attached]},code:project.code,editor:$("code").value,params:snapshot(),baseline,
         variant:$("variant").value,parts:parts.filter(p=>p.checked).map(p=>p.value),
         camera:{yaw,pitch,zoom,ortho,size,target:target.toArray()}
       });
@@ -2016,45 +2016,54 @@ $("fxReset").onclick=()=>{cancelTests();initEffects();storeEffects();draw();};
 $("fxPanel").ontoggle=()=>{if(!$("fxPanel").open) cancelTests();};
 
 let labRows=[], originalSource="", selectedRev=0, pickMode=false, anchor=null, pendingTurn=false;
+let extraPoints=[];
+function currentPoints(){return anchor?[anchor,...extraPoints]:[];}
 function updateMark(){
-  if(!anchor || !camera || document.body.classList.contains("noChat")) { $("mark").hidden=true;return; }
-  camera.updateMatrixWorld();
-  const p=new V(...anchor).project(camera);
-  $("mark").hidden=Math.abs(p.z)>1;
-  $("mark").style.left=(1+p.x)*canvas.clientWidth/2+"px";
-  $("mark").style.top=(1-p.y)*canvas.clientHeight/2+"px";
+ const pts=currentPoints();
+ const nodes=[$("mark"),...view.querySelectorAll(".extraMark")];
+ if(!camera)return;
+ camera.updateMatrixWorld();
+ nodes.forEach((node,i)=>{
+   if(!pts[i]||document.body.classList.contains("final")){node.hidden=true;return;}
+   const p=new V(...pts[i]).project(camera);
+   node.hidden=Math.abs(p.z)>1;
+   node.style.left=(1+p.x)*canvas.clientWidth/2+"px";
+   node.style.top=(1-p.y)*canvas.clientHeight/2+"px";
+ });
 }
-function resetMark(){
-  anchor=null; pickMode=false;
-  $("pickPoint").classList.remove("active");
-  $("pickPoint").textContent="＋ Pick a point";
-  $("mark").hidden=true;
+function pointButtons(){
+ view.querySelectorAll(".extraMark").forEach(n=>n.remove());
+ $("pointList").replaceChildren();
+ currentPoints().forEach((xyz,i)=>{
+   if(i)add(view,"div",String(i+1)).className="extraMark";
+   const b=add($("pointList"),"button",(i+1)+" · "+xyz.join(" / ")+" mm  ×");
+   b.title="Remove point";
+   b.onclick=()=>{
+     const pts=currentPoints();pts.splice(i,1);
+     anchor=pts.shift()||null;extraPoints=pts;pointButtons();
+   };
+ });
+ $("pickPoint").classList.toggle("active",pickMode);
+ $("pickPoint").textContent=pickMode?"Click a surface · Cancel":"＋ Mark point";
+ $("pickPoint").disabled=currentPoints().length>=8;
+ updateMark();
 }
+function resetMark(){anchor=null;extraPoints=[];pickMode=false;pointButtons();}
 $("pickPoint").onclick=()=>{
-  if(pickMode || anchor) return resetMark();
-  stopMotion?.();
-  pickMode=true;
-  $("pickPoint").classList.add("active");
-  $("pickPoint").textContent="Click a surface · Cancel";
+ pickMode=!pickMode;
+ if(pickMode)stopMotion?.();
+ pointButtons();
 };
 canvas.addEventListener("pointerdown",e=>{
-  if(!pickMode || e.button!==0) return;
-  e.stopImmediatePropagation();
-  if(!mesh?.visible || busy || difference || $("axis").selectedIndex) return msg("Select a finished solid with Section and Diff off.");
-  const point=hit(e,mesh,camera)?.point;
-  if(!point) return;
-  anchor=point.toArray().map(n=>+n.toFixed(2));
-  pickMode=false;
-  $("pickPoint").textContent="① "+anchor.join(" / ")+" mm  ×";
-  updateMark();
+ if(!pickMode||e.button!==0)return;
+ e.stopImmediatePropagation();
+ if(!mesh?.visible||busy||difference||$("axis").selectedIndex)return msg("Select a finished solid with Section and Diff off.");
+ const point=hit(e,mesh,camera)?.point;
+ if(!point)return;
+ const xyz=point.toArray().map(n=>+n.toFixed(2));
+ if(anchor)extraPoints.push(xyz);else anchor=xyz;
+ pickMode=false;pointButtons();
 },true);
-$("layout").onclick=()=>{
-  $("layout").textContent=document.body.classList.toggle("compact")?"Split":"Compact";
-};
-$("chatToggle").onclick=()=>{
-  document.body.classList.toggle("noChat");
-  if(document.body.classList.contains("noChat")) resetMark();
-};
 function populate(){
   const revs=$("revisions"), feed=$("messages");
   revs.replaceChildren(); feed.replaceChildren();
@@ -2066,6 +2075,7 @@ function populate(){
     const row=labRows[i-1];
     add(feed,"b","YOU   /   "+(row.request.parent?"V"+row.request.parent:"ORIGINAL"));
     add(feed,"p",row.request.message).className="human";
+    for(const pt of row.request.points||[])add(feed,"small",pt.number+" · "+pt.xyz_mm.join(" / ")+" mm\n");
     if(row.request.point) add(feed,"small","① "+row.request.point.join(" / ")+" mm");
     add(feed,"b","CADAVER   /   V"+i);
     add(feed,"p",row.note);
@@ -2098,7 +2108,7 @@ async function startLab(saved){
     selectedRev=Math.min(saved.selectedRev,labRows.length);
     $("promptText").value=saved.draft;
     anchor=saved.anchor;
-    if(anchor)$("pickPoint").textContent="① "+anchor.join(" / ")+" mm  ×";
+    extraPoints=saved.extraPoints||[];pointButtons();
     for(const id of saved.photos){attached.add(id);if($(id))$(id).checked=true;}
   }
   populate();
@@ -2121,7 +2131,7 @@ async function requestRevision(demo,fromReview=false){
   const message=fromReview?(project.code===blankSource?"Create the first parametric model from the approved brief and checklist.":"Revise the current model using the approved brief and checklist."):demo?"Raise the tray to 50 mm.":$("promptText").value.trim();
   if(!message) return $("promptText").focus();
   if(!demo && $("code").value!==project.code.replace(/\r\n?/g,"\n")) return msg("Apply or discard your code edits first.");
-  const request={photos:demo?[]:[...attached],message,workflow:demo?undefined:contextData(),code:project.code,params:snapshot(),point:fromReview?null:anchor,parent:selectedRev};
+  const request={photos:demo?[]:[...attached],message,workflow:demo?undefined:contextData(),code:project.code,params:snapshot(),points:fromReview?[]:currentPoints().map((xyz,i)=>({number:i+1,xyz_mm:xyz})),parent:selectedRev};
   pendingTurn=true;
   const keys=["open","newProject","submitTurn","demoRun","apply","promptText"];
   keys.forEach(id=>$(id).disabled=true);
@@ -2134,7 +2144,7 @@ async function requestRevision(demo,fromReview=false){
       catch(e){msg("Draft saved in Version History · "+e.message);}
     }
     if(!fromReview)for(const id of request.photos){attached.delete(id);const box=$(id);if(box)box.checked=false;}
-    if(!demo&&!fromReview) $("promptText").value="";
+    if(!demo&&!fromReview){$("promptText").value="";persistFlow();}
     if(JSON.stringify(request.params)===JSON.stringify(snapshot()) && $("code").value===project.code.replace(/\r\n?/g,"\n") && !busy){
       activate(labRows.length);
       $("connection").textContent="V"+row.index+" saved locally";

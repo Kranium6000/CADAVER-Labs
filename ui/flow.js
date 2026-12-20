@@ -65,14 +65,14 @@ function setStage(i){
  }else{
    $("params").before($("parts"));$("dims").before($("slicer"));
  }
- if(i!==2){$("tools").hidden=$("source").hidden=true;}
+ if(i!==2){$("tools").hidden=$("source").hidden=true;pickMode=false;pointButtons();}
  renderQuestions();
  requestAnimationFrame(draw);
 }
 new MutationObserver(()=>{$("printStats").textContent=$("analysis").textContent;}).observe($("analysis"),{childList:true});
 async function openFlow(route){
  flow=await api("lab-flow");
- welcome=!!project.welcome&&!project.resume;
+ welcome=route==="init"&&!!project.welcome&&!project.resume&&!window.labStarted;window.labStarted=true;
  $("briefInput").value=welcome?"":flow.brief||"";
  $("refNotes").value=flow.notes||"";$("reviewStatus").textContent="";
  $("material").value=flow.material||"PLA";$("layer").value=flow.layer||"0.20 mm";
@@ -113,6 +113,7 @@ $("analyze").onclick=async()=>{
  finally{reviewing=false;$("open").disabled=$("newProject").disabled=false;}
 };
 $("generate").onclick=async()=>{
+ if(project.code!==blankSource&&$("code").value!==project.code.replace(/\r\n?/g,"\n"))return $("reviewStatus").textContent="Apply your code changes in Design first.";
  if(reviewing||pendingTurn||busy)return msg("Wait for the current operation.");
  const missing=flow.questions.findIndex(q=>!q.answer?.trim());
  if(missing>=0){$("questions").querySelectorAll("input")[missing].focus();return;}

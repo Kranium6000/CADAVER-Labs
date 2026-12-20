@@ -53,7 +53,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
         }
       }
       if(!anchor) throw Error("No point");
-      $("pickPoint").textContent="① "+anchor.join(" / ")+" mm  ×";
+      pointButtons();
       updateMark();
       $("promptText").value="Round this corner a little more. Keep the lid flush.";
     });
@@ -105,5 +105,14 @@ const fs=require("fs"), assert=require("node:assert/strict");
     assert.equal(await p.evaluate(()=>labRows[0].request.workflow.answers[0].answer),"50 mm");
     await p.click("#approve");await p.waitForSelector("#savePrint");
     await p.click("#returnDesign");await p.waitForSelector("#chat");
+    await p.evaluate(()=>{
+      anchor=[1,2,3];extraPoints=[[4,5,6],[7,8,9]];pointButtons();
+      $("pointList").children[1].click();
+      if($("pointList").children.length!==2||!$("pointList").children[1].textContent.startsWith("2 · 7"))throw Error("Renumber failed");
+      $("promptText").value="Change 1 and 2";
+    });
+    const outgoing=p.waitForRequest(r=>r.url().endsWith("/lab-send"));
+    await p.click("#submitTurn");
+    assert.deepEqual((await outgoing).postDataJSON().points,[{number:1,xyz_mm:[1,2,3]},{number:2,xyz_mm:[7,8,9]}]);
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
