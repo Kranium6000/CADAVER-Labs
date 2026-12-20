@@ -684,7 +684,30 @@ body.intake #updates,body.final #updates{margin-left:auto}
     ><span id="dims"></span>
   </footer>
   <script src="three.js"></script>
-  <dialog id="videoReview" style="background:#19191b;color:ivory;width:min(820px,94vw);border:1px solid #474747;border-radius:12px;padding:20px">
+  <style>
+#startup{width:min(410px,88vw);padding:26px;border-radius:14px;background:#1c1c1e;color:#fff4e6;border:1px solid #49494b}
+#startup::backdrop{background:#101012f5}
+#startup h2{margin:8px 0}
+#startup p{line-height:1.55;color:#d4ccc4}
+#startup button{margin:5px 5px 0 0;white-space:normal}
+#startup .primary{background:#b63028;color:white}
+#modelWait{position:fixed;left:50%;bottom:42px;transform:translateX(-50%);z-index:500;pointer-events:none;background:#211e1e;color:#fff4e6;padding:14px 18px;border:1px solid #884338;box-shadow:0 6px 24px #0008;border-radius:10px;width:min(390px,85vw)}
+#modelClock{float:right;color:#ffb19b;font-variant-numeric:tabular-nums}
+#modelWait progress{display:block;margin-top:8px}
+#modelWait progress,#startup progress,#speechWait progress{accent-color:#ec5947;width:100%;height:7px}
+#speechWait{position:sticky;top:0;z-index:2;background:#302321;border:1px solid #a34a3c;border-radius:8px;padding:12px;margin:10px 0;box-shadow:0 6px 20px #0005}
+#speechClock{float:right;font-variant-numeric:tabular-nums;color:#ffb19b}
+#speechWait small{display:block;line-height:1.45;margin:4px 0 8px;color:#fae3d8}
+#videoReview :disabled{opacity:.52;cursor:default}
+</style>
+<div id="modelWait" hidden><span id="modelClock" aria-hidden="true"></span><strong id="modelPhase" role="status"></strong><progress aria-labelledby="modelPhase"></progress></div>
+<dialog id="startup" aria-labelledby="startupTitle">
+<span class="kicker">CADAVER LABS</span><h2 id="startupTitle">ChatGPT</h2>
+<progress id="connectProgress" aria-label="Checking ChatGPT…"></progress>
+<p id="startupStatus" role="status">Checking ChatGPT…</p>
+<div id="connectActions" hidden><button class="primary" id="connectRetry">Try again</button><button id="connectLogin">Sign in with ChatGPT</button><button id="connectSkip">Continue without ChatGPT</button></div>
+</dialog>
+<dialog id="videoReview" style="background:#19191b;color:ivory;width:min(820px,94vw);border:1px solid #474747;border-radius:12px;padding:20px">
 <style>
 #videoReview textarea{width:100%;background:#27272a;color:ivory;padding:10px;font:14px/1.45 Segoe UI,sans-serif;resize:vertical;min-height:110px}
 #videoFrames{display:flex;gap:8px;overflow-x:auto;margin:12px 0}
@@ -694,6 +717,11 @@ body.intake #updates,body.final #updates{margin-left:auto}
 #videoReview p{font-size:13px;color:#d1c7bb}
 </style>
 <button id="exitVideo" style="float:right">Close</button><h2>Review video</h2><h3>1 · Check frames and transcript</h3>
+<div id="speechWait" hidden>
+<span id="speechClock" aria-hidden="true"></span><strong id="speechPhase" role="status"></strong>
+<progress aria-labelledby="speechPhase"></progress>
+<small id="speechHint"></small><button id="manualSpeech">Type transcript instead</button>
+</div>
 <img id="videoStill" style="width:100%;height:25vh;object-fit:contain;background:#111">
 <div id="videoFrames"></div>
 <p>Click frames to include or exclude them. Check the spoken measurements below. Click a timestamp to preview the closest frame.</p>

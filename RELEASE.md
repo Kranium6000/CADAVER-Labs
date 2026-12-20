@@ -1,1 +1,2 @@
-Review measured dimensions, targets, estimates and assumptions with their sources before creating a model. Correct values and categories, then confirm the list. Reanalysis requires a fresh confirmation. Existing projects can run Analyze again to use the new review.
+Labs checks ChatGPT at launch. Retry, sign in or continue without ChatGPT if unavailable. Video review shows local transcription progress and elapsed time. Select frames or write instructions while waiting, or switch to manual transcription.
+Reference analysis, generation and revisions show an animated progress bar, current task and elapsed time through preview rendering.

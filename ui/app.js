@@ -1495,6 +1495,7 @@ async function run() {
     }
   }
   busy = false;
+  if(waitingForPreview)endModelWait();
   if(stageIndex===3)printState();
 }
 function add(parent, tag, text) {
@@ -1543,6 +1544,7 @@ function travel(from, to) {
 $("undo").onclick = () => travel(past, future);
 $("redo").onclick = () => travel(future, past);
 document.addEventListener("keydown", e => {
+  if($("startup").open)return;
   if (e.key === "Escape" && measuring) { clearMeasure(); draw(); return; }
   if (!e.ctrlKey || e.altKey || e.target.matches("textarea,input:not([type]),input[type=text],input[type=number]")) return;
   const k = e.key.toLowerCase();
@@ -1854,7 +1856,10 @@ async function load(route,options={}) {
     await persistFlow();
   }
   project = await api(route,options);
-  if(first) Locale.init(project.locale,mode=>api("locale",{mode}));
+  if(first){
+    Locale.init(project.locale,mode=>api("locale",{mode}));
+    await connectAtLaunch();
+  }
   Locale.reset();
   if(first) initEffects(project.effects || {});
   revision = project.revision;
@@ -2156,7 +2161,7 @@ async function startLab(saved){
   resetPhotos();
   originalSource=saved?.originalSource??project.code;
   $("projectName").textContent=project.name;
-  $("connection").textContent="Sign in for AI features, or check an existing session.";
+  $("connection").textContent=chatConnected?"ChatGPT connected":"Working without ChatGPT";
   $("promptText").value="";
   resetMark();
   selectedRev=0;
@@ -2170,19 +2175,72 @@ async function startLab(saved){
   }
   populate();
 }
+let chatConnected=false;
+async function checkChat(){
+ let timer;
+ try{
+   const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("ChatGPT check timed out.")),13000);});
+   const data=await Promise.race([api("lab-status"),timeout]);
+   return data.connected===true;
+ }finally{clearTimeout(timer);}
+}
+function connectAtLaunch(){
+ const gate=$("startup"),actions=$("connectActions"),status=$("startupStatus");
+ return new Promise(resolve=>{
+   const finish=()=>{gate.close();resolve();};
+   const check=async()=>{
+     actions.hidden=true;$("connectProgress").hidden=false;
+     status.textContent="Checking ChatGPT…";
+     try{
+       chatConnected=await checkChat();
+       if(chatConnected)return finish();
+       status.textContent="Sign in with ChatGPT, then try again. You can also continue with local tools.";
+     }catch{
+       status.textContent="Could not reach ChatGPT. Check your connection and try again, or continue with local tools.";
+     }
+     $("connectProgress").hidden=true;actions.hidden=false;$("connectRetry").focus();
+   };
+   $("connectRetry").onclick=check;
+   $("connectSkip").onclick=finish;
+   $("connectLogin").onclick=async()=>{
+     $("connectLogin").disabled=true;
+     try{
+       await api("lab-login");
+       if(gate.open&& !actions.hidden)status.textContent="Finish signing in in your browser, then try again.";
+     }catch{if(gate.open&&!actions.hidden)status.textContent="Could not start sign-in. Try again or continue with local tools.";}
+     finally{$("connectLogin").disabled=false;}
+   };
+   check();
+ });
+}
 async function account(login){
   try{
     if(login){
       await api("lab-login");
       $("connection").textContent="Finish sign-in in your browser, then click Check.";
     }else{
-      const data=await api("lab-status");
-      $("connection").textContent=data.connected?"ChatGPT connected":"Not signed in";
+      chatConnected=await checkChat();
+      $("connection").textContent=chatConnected?"ChatGPT connected":"Not signed in";
     }
   }catch(e){ $("connection").textContent=e.message; }
 }
 $("login").onclick=()=>account(true);
 $("verify").onclick=()=>account(false);
+function elapsedLabel(started){
+ const elapsed=Math.floor((Date.now()-started)/1000);
+ return Math.floor(elapsed/60)+":"+String(elapsed%60).padStart(2,"0");
+}
+let modelTimer,waitingForPreview=false;
+function beginModelWait(label){
+ clearInterval(modelTimer);waitingForPreview=false;
+ const started=Date.now();
+ const tick=()=>$("modelClock").textContent=elapsedLabel(started);
+ tick();modelTimer=setInterval(tick,1000);
+ $("modelPhase").textContent=label;$("modelWait").hidden=false;
+}
+function endModelWait(){
+ clearInterval(modelTimer);waitingForPreview=false;$("modelWait").hidden=true;
+}
 async function requestRevision(demo,fromReview=false){
   if(pendingTurn || busy || difference) return msg("Finish the current preview first.");
   const message=fromReview?(project.code===blankSource?"Create the first parametric model from the approved brief and checklist.":"Revise the current model using the approved brief and checklist."):demo?"Raise the tray to 50 mm.":$("promptText").value.trim();
@@ -2190,11 +2248,13 @@ async function requestRevision(demo,fromReview=false){
   if(!demo && $("code").value!==project.code.replace(/\r\n?/g,"\n")) return msg("Apply or discard your code edits first.");
   const request={photos:demo?[]:[...attached],message:fromReview?Locale.translate(message):message,workflow:demo?undefined:contextData(),code:project.code,params:snapshot(),points:fromReview?[]:currentPoints().map((xyz,i)=>({number:i+1,xyz_mm:xyz})),parent:selectedRev};
   pendingTurn=true;
+  beginModelWait(demo?"Preparing local example…":request.code===blankSource?"Generating model with Codex…":"Revising model with Codex…");
   const keys=["open","newProject","submitTurn","demoRun","apply","promptText"];
   keys.forEach(id=>$(id).disabled=true);
   $("connection").textContent=demo?"Preparing local example…":"Waiting for Codex…";
   try{
     const row=await api(demo?"lab-demo":"lab-send",request);
+    $("modelPhase").textContent="Saving model…";
     labRows.push(row);
     if(request.code===blankSource){
       try{revision=await api("first-source",{code:row.code});originalSource=row.code;}
@@ -2204,13 +2264,14 @@ async function requestRevision(demo,fromReview=false){
     if(!demo&&!fromReview){$("promptText").value="";persistFlow();}
     if(JSON.stringify(request.params)===JSON.stringify(snapshot()) && $("code").value===project.code.replace(/\r\n?/g,"\n") && !busy){
       activate(labRows.length);
+      if(busy){waitingForPreview=true;$("modelPhase").textContent="Rendering 3D preview…";}
       $("connection").textContent="V"+row.index+" saved locally";
     } else {
       populate();
       $("connection").textContent="V"+row.index+" ready · Select to preview";
     }
   } catch(e){ $("connection").textContent=e.message; }
-  finally {pendingTurn=false;keys.forEach(id=>$(id).disabled=false);}
+  finally {if(!waitingForPreview)endModelWait();pendingTurn=false;keys.forEach(id=>$(id).disabled=false);}
 }
 $("demoRun").onclick=()=>requestRevision(true);
 $("submitTurn").onclick=()=>requestRevision(false);
@@ -2367,7 +2428,10 @@ async function reviewVideo(id,data){
  $("useBrief").textContent=stageIndex===1?"Add to notes":"Add to message";
  const stored=await api("lab-review",{id});
  if(epoch!==videoSession||projectEpoch!==photoEpoch)return;
- for(const c of [text,brief,$("videoFrames"),$("copyTranscript"),$("speechRetry"),$("draftBrief"),$("useBrief")])c.inert=false;
+ let activity="",job=0,timer;
+ const wait=$("speechWait");
+ wait.hidden=true;
+ dialog.onclose=()=>{clearInterval(timer);job++;};
  const selected=new Set(stored.frames??data.frames.map((_,i)=>i).filter(i=>i%Math.ceil(data.frames.length/20)===0));
  let saving=Promise.resolve();
  function save(){
@@ -2380,9 +2444,12 @@ async function reviewVideo(id,data){
  const buttons=$("videoFrames");buttons.replaceChildren();
  function update(){
    status.textContent=selected.size+" / 24 frames selected";
-   $("draftBrief").disabled=selected.size>24||!text.value.trim();
-   $("copyTranscript").disabled=!text.value.trim();
-   $("useBrief").disabled=!brief.value.trim();
+   const drafting=activity==="draft";
+   text.disabled=$("language").disabled=$("speechRetry").disabled=!!activity;
+   brief.disabled=buttons.inert=drafting;
+   $("draftBrief").disabled=!!activity||selected.size>24||!text.value.trim();
+   $("copyTranscript").disabled=!!activity||!text.value.trim();
+   $("useBrief").disabled=drafting||!brief.value.trim();
    $("useBrief").classList.toggle("primary",!!brief.value.trim());
    $("draftBrief").classList.toggle("primary",!brief.value.trim());
    if(selected.size>24)status.textContent+=" · Deselect frames to continue.";
@@ -2418,19 +2485,45 @@ async function reviewVideo(id,data){
  async function run(local){
   if(!local&&!text.value.trim()){status.textContent="Add a transcript first.";return;}
   if(local&&text.value&&!confirm(Locale.translate("Replace your edited transcript?")))return;
-  const controls=[text,brief,buttons,$("language"),$("copyTranscript"),$("speechRetry"),$("draftBrief"),$("useBrief")];
-  controls.forEach(c=>c.inert=true);
-  status.textContent=local?"Transcribing locally…":"Drafting instructions in Codex…";
+  if(activity)return;
+  const token=++job,active=()=>live()&&token===job;
+  activity=local?"speech":"draft";update();
+  $("speechPhase").textContent=local?"Preparing audio on this PC…":"Drafting instructions in Codex…";
+  $("speechHint").textContent=local?
+   "Transcript editing and drafting unlock when transcription finishes. You can select frames or write instructions below.":
+   "Editing is paused while Codex uses your transcript and selected frames.";
+  $("manualSpeech").hidden=!local;
+  wait.hidden=false;
+  const started=Date.now();
+  function tick(){
+    $("speechClock").textContent=elapsedLabel(started);
+  }
+  tick();timer=setInterval(tick,1000);
+  function finish(){clearInterval(timer);activity="";wait.hidden=true;update();}
+  $("manualSpeech").onclick=()=>{
+    if(!active()||activity!=="speech")return;
+    job++;finish();text.focus();
+    status.textContent="Manual entry · Any pending transcription result will be ignored.";
+  };
+  let feedback="";
   try{
-   if(local){await prepareAudio(id,live);if(!live())return;}
+   if(local){
+     await prepareAudio(id,active);if(!active())return;
+     $("speechPhase").textContent="Transcribing locally…";
+   }
    const result=local?await api("lab-speech",{id,language:$("language").value}):await api("lab-brief",{id,transcript:text.value,frames:[...selected].sort((a,b)=>a-b)});
-   if(!live())return;
-   if(local){text.value=result.text;Locale.sample(result.text);}else brief.value=result.note;
-   save();update();
-   if(local&&!text.value)status.textContent="No speech found. Enter the measurements manually.";
-   if(!local){brief.focus();$("useBrief").scrollIntoView({block:"nearest"});}
-  }catch(e){if(live())status.textContent=e.message;}
-  finally{if(epoch===videoSession)controls.forEach(c=>c.inert=false);}
+   if(!active())return;
+   if(local){text.value=result.text||"";Locale.sample(text.value);}else brief.value=result.note;
+   save();
+   if(local&&!text.value.trim())feedback="No speech found. Enter the measurements manually.";
+  }catch(e){feedback=e.message;}
+  finally{
+    if(active()){
+      finish();
+      if(feedback)status.textContent=feedback;
+      else if(!local){brief.focus();$("useBrief").scrollIntoView({block:"nearest"});}
+    }
+  }
  }
  $("speechRetry").onclick=()=>run(true);$("draftBrief").onclick=()=>run(false);
  preview(0);update();dialog.showModal();

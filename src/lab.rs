@@ -163,7 +163,14 @@ pub fn run(path:PathBuf,route:&str,v:Value)->Result<Vec<u8>>{
         return Ok(b"{}".to_vec());
     }
     if route=="lab-status"{
-        return Ok(serde_json::to_vec(&json!({"connected":ServerProcess::start()?.connected()?}))?);
+        let mut session=ServerProcess::start()?;
+        session.until=Instant::now()+Duration::from_secs(10);
+        let connected=session.connected()?;
+        if connected {
+            let limits=session.call(3,"account/rateLimits/read",Value::Null)?;
+            if !limits["rateLimits"].is_object(){return Err("ChatGPT unavailable".into());}
+        }
+        return Ok(serde_json::to_vec(&json!({"connected":connected}))?);
     }
     let dir=folder(&path)?;
     if route=="lab-flow" {

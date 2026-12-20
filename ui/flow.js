@@ -264,6 +264,7 @@ $("analyze").onclick=async()=>{
  if(reviewing||pendingTurn)return;
  const data=reviewData();
  if(!data.brief&&!data.notes&&!data.photos.length)return $("reviewStatus").textContent="Add a brief, notes or a checked photo first.";
+ beginModelWait("Reviewing references…");
  reviewing=true;stepState();$("open").disabled=$("newProject").disabled=true;
  $("reviewStatus").textContent="Reviewing references…";
  try{
@@ -278,7 +279,7 @@ $("analyze").onclick=async()=>{
    flow.note=result.note;flow.questions=result.questions;delete flow.previous;
    renderQuestions();await persistFlow();$("reviewStatus").textContent="";$("reviewTitle").scrollIntoView({block:"nearest"});
  }catch(e){$("reviewStatus").textContent=e.message;}
- finally{reviewing=false;stepState();$("open").disabled=$("newProject").disabled=false;}
+ finally{endModelWait();reviewing=false;stepState();$("open").disabled=$("newProject").disabled=false;}
 };
 $("generate").onclick=async()=>{
  if(project.code!==blankSource&&$("code").value!==project.code.replace(/\r\n?/g,"\n"))return $("reviewStatus").textContent="Apply your code changes in Design first.";
@@ -308,4 +309,6 @@ $("resizePanel").onpointerdown=e=>e.target.setPointerCapture(e.pointerId);
 $("resizePanel").onpointermove=e=>{
  if(e.target.hasPointerCapture(e.pointerId))document.body.style.setProperty("--panel",innerWidth-e.clientX+"px");
 };
-load("init").catch(e=>msg(e.message));
+$("startup").oncancel=e=>e.preventDefault();
+$("startup").showModal();
+load("init").catch(e=>{$("startup").close();msg(e.message);});
