@@ -181,7 +181,7 @@ function setStage(i){
  if(i!==2){$("tools").hidden=$("source").hidden=true;pickMode=false;pointButtons();}
  renderQuestions();briefState();printState();
  $("refTitle").textContent="References · "+project.name;
- $("guide").textContent="Adjust dimensions in Parameters or mark a point and describe a change. Continue to Final Form when ready.";
+ $("guide").textContent="Edit dimensions locally in Parameters. For a design change, describe it below and send it to Codex. Check the result before Final Form.";
  requestAnimationFrame(draw);
 }
 new MutationObserver(()=>{$("printStats").textContent=$("analysis").textContent;}).observe($("analysis"),{childList:true});

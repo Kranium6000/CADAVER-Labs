@@ -158,6 +158,28 @@ Click a surface · Cancel|Klicka på en yta · Avbryt
 Remove point|Ta bort punkt
 Describe a change, e.g. move point 1 inwards by 2 mm.|Beskriv en ändring, t.ex. flytta punkt 1 inåt 2 mm.
 Send shares the message, brief, notes, checklist, SCAD, parameters, marked points and checked photos with Codex.|När du skickar delas meddelande, beskrivning, anteckningar, checklista, SCAD, parametrar, markerade punkter och valda foton med Codex.
+Edit dimensions locally in Parameters. For a design change, describe it below and send it to Codex. Check the result before Final Form.|Justera mått lokalt under Parametrar. Beskriv en ändring nedan och skicka den till Codex. Granska resultatet före Final Form.
+Includes current SCAD, parameters, project notes and checklist. Only checked photos and marked points are attached.|Aktuell SCAD-kod, parametrar, projektanteckningar och checklista ingår. Bara valda foton och markerade punkter bifogas.
+Preview request|Granska förfrågan
+Next Codex request|Nästa förfrågan till Codex
+Preview only. This sends nothing. Video and audio stay local. Text copied from a video is included in your message or notes.|Inget skickas när du granskar. Video och ljud stannar på datorn. Text som kopierats från video följer med i meddelandet eller anteckningarna.
+Codex can also use earlier messages in this project thread.|Codex kan också använda tidigare meddelanden i projektets tråd.
+Your message|Ditt meddelande
+Base version|Utgångsversion
+Original|Original
+Project notes|Projektanteckningar
+Summary|Sammanfattning
+Marked points (mm)|Markerade punkter (mm)
+Checked photos|Valda foton
+Photo preview unavailable.|Fotot kan inte förhandsvisas.
+Not sent|Inte skickat
+Wait for rendering to finish, then send again.|Vänta tills renderingen är klar och skicka igen.
+Turn off Diff, then send again.|Stäng av Diff och skicka igen.
+Sending…|Skickar…
+No model returned. Your draft is still here.|Ingen modell returnerades. Ditt utkast finns kvar.
+Codex returned identical code. Your message is still here. Review the reply above.|Codex returnerade identisk kod. Ditt meddelande finns kvar. Läs svaret ovan.
+Version saved. Could not display it.|Versionen sparades men kunde inte visas.
+Request failed|Förfrågan misslyckades
 Send to Codex ↗|Skicka till Codex ↗
 Try offline|Testa offline
 Waiting for Codex…|Väntar på Codex…

@@ -1488,6 +1488,7 @@ async function run() {
         clearBaseline();
         sliderGesture = false;
         feedback("Failed");
+        if(waitingForPreview)sendStatus("error",Locale.translate("Version saved. Could not display it.")+" · "+e.message);
         msg(e.message);
         if (mesh) mesh.visible = false;
         if(previousFull && previousFull !== mesh?.geometry) previousFull.dispose();
@@ -2264,22 +2265,78 @@ function beginModelWait(label){
 function endModelWait(){
  clearInterval(modelTimer);waitingForPreview=false;$("modelWait").hidden=true;
 }
+function revisionPayload(message,demo=false,fromReview=false){
+  return {photos:demo?[]:[...attached],message:fromReview?Locale.translate(message):message,workflow:demo?undefined:contextData(),code:project.code,params:snapshot(),points:fromReview?[]:currentPoints().map((xyz,i)=>({number:i+1,xyz_mm:xyz})),parent:selectedRev};
+}
+$("closeRequest").onclick=()=>$("requestPreview").close();
+$("inspectSend").onclick=async()=>{
+  const dialog=$("requestPreview"),root=$("requestContents");
+  const data=revisionPayload($("promptText").value.trim()),w=data.workflow;
+  root.replaceChildren();
+  const section=(title,value,fold=false)=>{
+    if(!value)return;
+    const target=fold?add(root,"details"):root;
+    add(target,fold?"summary":"h3",title);
+    add(target,"pre",typeof value==="string"?value:JSON.stringify(value,null,2)).dataset.verbatim="";
+  };
+  if(labRows.some(row=>row.thread))add(root,"p","Codex can also use earlier messages in this project thread.");
+  if(!data.message)add(root,"p","Describe a change before sending.");
+  section("Your message",data.message);
+  section("Base version",data.parent?"V"+data.parent:Locale.translate("Original"));
+  section("Brief",w.brief);section("Project notes",w.notes);section("Summary",w.summary);
+  if(w.details?.length)section("Dimensions and assumptions",w.details);
+  if(w.answers?.length)section("Checklist",w.answers);
+  section("Marked points (mm)",data.points.length?data.points:"—");
+  section("Parameters",data.params,true);section("OpenSCAD",data.code,true);
+  add(root,"h3","Checked photos");
+  if(!data.photos.length)add(root,"p","—");
+  dialog.showModal();dialog.scrollTop=0;
+  for(const id of data.photos){
+    const block=add(root,"div");
+    try{
+      const photo=await api("lab-photo",{id});
+      if(!block.isConnected)return;
+      const image=add(block,"img");image.src=photo.marked||photo.thumb;
+      add(block,"p",photo.note||"").dataset.verbatim="";
+      if(photo.marks?.length)add(block,"pre",JSON.stringify(photo.marks)).dataset.verbatim="";
+    }catch{add(block,"p","Photo preview unavailable.");}
+  }
+};
+function sendStatus(state,message){
+ const box=$("connection");
+ box.dataset.state=state;
+ box.textContent=message;
+ box.scrollTop=0;
+ if(stageIndex===2)$("submitTurn").scrollIntoView({block:"nearest"});
+}
 async function requestRevision(demo,fromReview=false){
-  if(pendingTurn || busy || difference) return msg("Finish the current preview first.");
+  if(pendingTurn)return;
+  const blocked=reason=>sendStatus("blocked",Locale.translate("Not sent")+" · "+Locale.translate(reason));
+  if(busy)return blocked("Wait for rendering to finish, then send again.");
+  if(difference)return blocked("Turn off Diff, then send again.");
   const message=fromReview?(project.code===blankSource?"Create the first parametric model from the approved brief and checklist.":"Revise the current model using the approved brief and checklist."):demo?"Raise the tray to 50 mm.":$("promptText").value.trim();
-  if(!message){$("connection").textContent="Describe a change before sending.";return $("promptText").focus();}
-  if(!demo && $("code").value!==project.code.replace(/\r\n?/g,"\n")) return msg("Apply or discard your code edits first.");
-  const request={photos:demo?[]:[...attached],message:fromReview?Locale.translate(message):message,workflow:demo?undefined:contextData(),code:project.code,params:snapshot(),points:fromReview?[]:currentPoints().map((xyz,i)=>({number:i+1,xyz_mm:xyz})),parent:selectedRev};
+  if(!message){$("promptText").focus();return blocked("Describe a change before sending.");}
+  if(!demo && $("code").value!==project.code.replace(/\r\n?/g,"\n")) return blocked("Apply or discard your code edits first.");
+  const request=revisionPayload(message,demo,fromReview);
   pendingTurn=true;
   beginModelWait(demo?"Preparing local example…":request.code===blankSource?"Generating model with Codex…":"Revising model with Codex…");
   const keys=["open","newProject","submitTurn","demoRun","apply","promptText"];
   keys.forEach(id=>$(id).disabled=true);
-  $("connection").textContent=demo?"Preparing local example…":"Waiting for Codex…";
+  $("submitTurn").textContent=demo?"Preparing local example…":"Sending…";
+  sendStatus("pending",demo?"Preparing local example…":"Waiting for Codex…");
+  let saved=false;
   try{
     const row=await api(demo?"lab-demo":"lab-send",request);
+    if(!row?.code||!row.request)throw Error(Locale.translate("No model returned. Your draft is still here."));
+    saved=true;
     if(!demo)showAccount(true);
     $("modelPhase").textContent="Saving model…";
     labRows.push(row);
+    if(!demo&&!fromReview&&row.code.trim()===request.code.trim()){
+      populate();
+      sendStatus("blocked","Codex returned identical code. Your message is still here. Review the reply above.");
+      return;
+    }
     if(request.code===blankSource){
       try{revision=await api("first-source",{code:row.code});originalSource=row.code;}
       catch(e){msg("Draft saved in Version History · "+e.message);}
@@ -2289,13 +2346,15 @@ async function requestRevision(demo,fromReview=false){
     if(JSON.stringify(request.params)===JSON.stringify(snapshot()) && $("code").value===project.code.replace(/\r\n?/g,"\n") && !busy){
       activate(labRows.length);
       if(busy){waitingForPreview=true;$("modelPhase").textContent="Rendering 3D preview…";}
-      $("connection").textContent="V"+row.index+" saved locally";
+      sendStatus("done","V"+row.index+" saved locally");
     } else {
       populate();
-      $("connection").textContent="V"+row.index+" ready · Select to preview";
+      sendStatus("done","V"+row.index+" ready · Select to preview");
     }
-  } catch(e){ $("connection").textContent=e.message; }
-  finally {if(!waitingForPreview)endModelWait();pendingTurn=false;keys.forEach(id=>$(id).disabled=false);}
+  } catch(e){
+    sendStatus("error",Locale.translate(saved?"Version saved. Could not display it.":"Request failed")+" · "+Locale.translate(e.message));
+  }
+  finally {$("submitTurn").textContent="Send to Codex ↗";if(!waitingForPreview)endModelWait();pendingTurn=false;keys.forEach(id=>$(id).disabled=false);}
 }
 $("demoRun").onclick=()=>requestRevision(true);
 $("submitTurn").onclick=()=>requestRevision(false);

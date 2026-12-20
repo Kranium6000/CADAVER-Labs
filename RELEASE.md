@@ -1,1 +1,1 @@
-Connect to ChatGPT from the top bar. Once connected, use the more menu beside Updates to disconnect. Model errors appear with the generation controls and explain why the original was kept.
+Design now previews the next Codex request and shows send status beside the button. Blocked requests, errors and unchanged code keep your draft. Check the original or a saved version in Version History.

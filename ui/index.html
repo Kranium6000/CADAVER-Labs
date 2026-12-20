@@ -437,7 +437,16 @@ body.intake #accountMenu,body.final #accountMenu{margin-left:auto}
 #sessionMenu{position:fixed;inset:auto 12px auto auto;top:82px;margin:0;padding:8px;background:#222224;color:ivory;border:1px solid #49494b;border-radius:10px;box-shadow:0 6px 24px #0006}
 #sessionMenu p:empty,#connection:empty{display:none}
 #sessionMenu p{max-width:260px}
-#composer #connection{line-height:1.4;margin-top:6px;max-height:80px;overflow:auto;color:#ffbeaa}
+#composer #connection{line-height:1.45;margin:8px 0;padding:9px;max-height:120px;overflow:auto;overflow-wrap:anywhere;background:#19191b;border-left:3px solid #ee7964;color:#fff0dd;font-size:13px}
+#composer #connection[data-state=done]{border-color:#9bcaac}
+#composer .labTop{margin-top:8px}
+#requestPreview{background:#1b1b1d;color:#fff0dd;width:min(600px,90vw);border:1px solid #564c48;border-radius:12px;padding:22px;max-height:82vh}
+#requestPreview::backdrop{background:#090909bf}
+#requestPreview h2{margin:0}
+#requestPreview h3,#requestPreview summary{margin:16px 0 6px;color:#ffa18c;font-size:14px}
+#requestPreview pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;background:#242427;padding:10px;margin:4px 0}
+#requestPreview img{max-width:100%;max-height:230px}
+#requestPreview p{color:#d4c8b9;line-height:1.45}
 #workflow .card .primary,#finishPanel button{width:100%;white-space:normal}
 #detailsReview section{margin:12px 0;padding:10px 0;border-top:1px solid #444}
 #detailsReview small{display:block;overflow-wrap:anywhere;margin:5px 0;color:#c1b9ae}
@@ -515,6 +524,11 @@ body.intake #accountMenu,body.final #accountMenu{margin-left:auto}
     </button>
   </header>
   <div popover id="sessionMenu"><button id="disconnect">Disconnect ChatGPT</button><p role="status" id="sessionError"></p></div>
+  <dialog id="requestPreview" aria-labelledby="requestTitle">
+    <button id="closeRequest" style="float:right">Close</button><h2 id="requestTitle">Next Codex request</h2>
+    <p>Preview only. This sends nothing. Video and audio stay local. Text copied from a video is included in your message or notes.</p>
+    <div id="requestContents"></div>
+  </dialog>
   <dialog id="updatePanel">
     <button id="dismissUpdate">Close</button>
     <h2 id="updateVersion">CADAVER</h2>
@@ -581,8 +595,9 @@ body.intake #accountMenu,body.final #accountMenu{margin-left:auto}
   <div id="composer">
     <div id="pointList"></div><button id="pickPoint">＋ Pick a point</button>
     <textarea id="promptText" placeholder="Describe a change, e.g. move point 1 inwards by 2 mm." maxlength="5000"></textarea>
-    <small>Send shares the message, brief, notes, checklist, SCAD, parameters, marked points and checked photos with Codex.</small>
-    <div id="connection" role="status"></div>
+    <small>Includes current SCAD, parameters, project notes and checklist. Only checked photos and marked points are attached.</small>
+    <button id="inspectSend">Preview request</button>
+    <div id="connection" role="status" aria-atomic="true"></div>
     <div class="labTop"><button id="demoRun">Try offline</button><button id="submitTurn">Send to Codex ↗</button></div>
   </div>
 </section>
