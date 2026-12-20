@@ -120,7 +120,7 @@ impl ServerProcess {
                 _=>{}
             }
         }
-        let answer:Value=serde_json::from_str(&text)?;
+        let answer:Value=serde_json::from_str(&text).map_err(|_|"Codex finished without a readable response. Try again.")?;
         if review{return Ok(answer);}
         Ok(json!({"thread":tid,"code":answer["code"],"note":answer["note"]}))
     }
@@ -137,6 +137,46 @@ fn folder(path:&std::path::Path)->Result<PathBuf>{
     let p=project_dir(path)?;
     fs::create_dir_all(&p)?;
     Ok(p)
+}
+// Ignore comment prose and string literals while retaining the external-file
+// restriction for actual OpenSCAD identifiers, including nested expressions.
+fn external_word(source:&str)->Option<&str>{
+    let bytes=source.as_bytes();
+    let mut i=0;
+    while i<bytes.len(){
+        match bytes[i] {
+            b'/' if bytes.get(i+1)==Some(&b'/')=>{
+                while i<bytes.len() && !matches!(bytes[i],b'\n'|b'\r'){i+=1;}
+            }
+            b'/' if bytes.get(i+1)==Some(&b'*')=>{
+                i+=2;
+                while i+1<bytes.len() && &bytes[i..i+2]!=b"*/"{i+=1;}
+                i+=2;
+            }
+            b'"'=>{
+                i+=1;
+                while i<bytes.len(){
+                    match bytes[i]{b'\\'=>i+=2,b'"'=>{i+=1;break;},_=>i+=1}
+                }
+            }
+            c if c.is_ascii_alphanumeric() || c==b'_'=>{
+                let start=i;
+                while i<bytes.len() && (bytes[i].is_ascii_alphanumeric() || bytes[i]==b'_'){i+=1;}
+                let word=&source[start..i];
+                if matches!(word,"include"|"import"|"surface"|"use") || word.starts_with("dxf_"){return Some(word);}
+            }
+            _=>i+=1,
+        }
+    }
+    None
+}
+#[test]
+fn check_scad_words(){
+    assert_eq!(external_word("// use the top surface\n/* include */ echo(\"import\"); cube(3);"),None);
+    for word in ["include","import","surface","use","dxf_dim"]{
+        assert_eq!(external_word(&format!("// comment\n{word} /*x*/ (1);")),Some(word));
+    }
+    assert_eq!(external_word("echo(\"a\\\" b\"); import(\"x\");"),Some("import"));
 }
 fn history(dir:&std::path::Path)->Result<Vec<Value>>{
     let mut rows=Vec::new();
@@ -221,9 +261,11 @@ pub fn run(path:PathBuf,route:&str,v:Value)->Result<Vec<u8>>{
     let next=answer["code"].as_str().ok_or("No SCAD returned")?;
     if next.trim().is_empty(){return Err("Codex returned empty model code. Your original is unchanged. Try generating again.".into());}
     if next.len()>120000{return Err("The generated model exceeds the code size limit. Your original is unchanged. Try a simpler design.".into());}
-    if ["include","import","surface","use","dxf_"].iter()
-        .any(|k|next.split(|c:char|!c.is_alphanumeric() && c!='_').any(|w|w==*k || w.starts_with("dxf_"))) {
-        return Err("The generated code triggered the external file check. Your original is unchanged. Ask Codex for a single SCAD file without imports.".into());
+    if let Some(word)=external_word(next){
+        return Err(format!("External file operation blocked · {word}. Request a self-contained model.").into());
+    }
+    if next.trim().replace("\r\n","\n")==code.trim().replace("\r\n","\n"){
+        return Ok(serde_json::to_vec(&json!({"unchanged":true,"note":answer["note"]}))?);
     }
     let i=rows.len()+1;
     answer["index"]=json!(i);

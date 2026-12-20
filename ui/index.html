@@ -46,12 +46,12 @@
     }
     header {padding-left:0}
     .portrait {
-      width:94px;height:79px;flex-shrink:0;
-      overflow:hidden;background:#050505;
-      mask-image:linear-gradient(to right,#000 79%,transparent);
+      width:68px;height:100%;flex-shrink:0;
+      overflow:hidden;background:#19191a;
+      
     }
-    .portrait img {width:94px;height:94px;transform:translate(-5px,-9px)}
-    .wordmark {width:166px;flex:none;margin:0 16px 0 1px;color:#fff0d6}
+    .portrait img {width:60px;height:60px;object-fit:contain;border-radius:4px}
+    .wordmark {width:158px;flex:none;margin:0 2px 0 2px;color:#fff0d6}
     @media (max-width:950px) {
       .wordmark {width:132px;margin-right:4px}
     }
@@ -400,8 +400,8 @@ body.intake :is(#dims,#view,#chat,aside,#resizePanel,#edit,#tool,#export,#chatTo
 #chat #layout{display:inline-block}
 #checkSummary{max-height:140px;overflow:auto}
 header{overflow-x:auto;overflow-y:hidden;min-width:0}
-header .portrait{height:100%;display:flex;align-items:center}
-header .portrait img{transform:translateX(-5px)}header>*{flex-shrink:0}
+header .portrait{display:grid;place-items:center end}
+header>*{flex-shrink:0}
 @media(max-width:850px){#workflow .columns{grid-template-columns:1fr}#steps{gap:2px}}
 /* Guided project workflow */
 body{grid-template-rows:68px 58px minmax(0,1fr) 36px}
@@ -472,7 +472,36 @@ body.intake #accountMenu,body.final #accountMenu{margin-left:auto}
 #chat #messages{min-height:135px}
 #chat #submitTurn{margin-left:auto}
 
-#chat #composer textarea{height:64px}
+#chat #composer textarea{height:78px;background:#151517;border:1px solid #47474a;border-radius:6px;padding:9px;color:#fff0dd}
+#chat #composer textarea:focus{outline:1px solid #ff7566}
+#designHead,#stateHeader,#attachmentTools,#inspectSend{display:flex;gap:6px;align-items:center}
+#designHead{justify-content:space-between}
+#activeVersion{font:600 12px monospace;color:#f8bcab;background:#372929;padding:4px 8px;border-radius:5px}
+#designInfo{display:flex;flex-wrap:wrap;gap:6px 16px}
+#designInfo details[open]{width:100%}
+#designInfo summary{cursor:pointer;color:#dbcfc3;font-size:13px}
+#chat #messages{min-height:90px;padding-right:6px}
+#chat #messages b{margin-top:10px}
+#chat #messages .attempt{background:#292323;border-left:2px solid #ed8269;padding:10px;border-radius:6px;margin:6px 0}
+#chat #messages .attempt p{margin:5px 0;font-size:13px}
+#chat #messages .attempt b{margin:0;color:#ffaf94}
+#composer{flex:none;padding:12px}
+#composer label{margin-bottom:7px}
+#attachmentTools{margin:6px 0}
+#attachmentTools button{background:transparent}
+#chat #inspectSend{background:transparent;border:0;width:100%;justify-content:space-between;padding:7px 0;color:#efd9c7;flex-wrap:wrap}
+#attachmentCount,#stateTime{font-size:12px;color:#c5bab1}
+#chat #submitTurn{flex:1;padding:10px;font-weight:650}
+#chat #submitTurn:disabled{opacity:.62}
+#requestState{border-radius:6px;border-left:3px solid #ff866c;padding:9px;background:#301f1e;margin-top:5px;overflow-wrap:anywhere}
+#requestState[data-state=done]{border-color:#90c7a6;background:#1f2c26}
+#requestState[data-state=pending]{background:#201f20}
+#stateHeader{justify-content:space-between;font-size:13px}
+#chat #connection{color:#f4dfcf;background:none;padding:0;border:0;margin:3px 0 0;max-height:92px;white-space:pre-wrap}
+#chat #guide{margin:8px 0 0;font-size:12px;line-height:1.45;color:#c3b9ae}
+#chat #photos:not(:empty){margin:6px 0}
+#chat #viewReply{margin-top:7px}
+@media(max-height:760px){#chat #composer textarea{height:62px}#chat #messages{min-height:65px}#chat{gap:5px;padding:10px}}
 #chat #messages:empty{display:none}
 #finishPanel{padding:20px;line-height:1.5}#finishPanel h3{margin:18px 0 6px}
 #finishPanel #printNext{overflow-wrap:anywhere}
@@ -504,18 +533,18 @@ body.intake #accountMenu,body.final #accountMenu{margin-left:auto}
   <body class="compact">
   <header>
     <div class="portrait"><img src="/portrait.png" alt="" /></div>
-    <svg class="wordmark" viewBox="0 0 166 26" role="img" aria-label="CADAVER" fill="currentColor" fill-rule="evenodd">
+    <svg class="wordmark" viewBox="-1 -1 163 28" role="img" aria-label="CADAVER" fill="currentColor" fill-rule="evenodd">
       <g fill="var(--hot)">
         <path d="M20 0H5L0 5V21L5 26H20V20H7V6H20Z"/>
-        <path id="letter-a" transform="translate(22)" d="M0 26L7 0H17L24 26H17L16 21H8L7 26ZM9 15H15L12 5Z"/>
-        <path d="M49 0H65L70 5V21L65 26H49ZM56 6V20H63V6Z"/>
+        <path id="letter-a" transform="translate(21)" d="M0 26L7 0H17L24 26H17L16 21H8L7 26ZM9 15H15L12 5Z"/>
+        <path transform="translate(-2.5)" d="M49 0H65L70 5V21L65 26H49ZM56 6V20H63V6Z"/>
       </g>
-      <path d="M73 26L80 0H90L97 26H90L89 21H81L80 26ZM82 15H88L85 5Z"/>
-      <path d="M92 0H99L104 20L109 0H116L109 26H99Z"/>
-      <path d="M119 0H138V6H126V10H137V16H126V20H138V26H119Z"/>
-      <path d="M142 0H159L163 4V14L159 17L166 26H157L151 18H149V26H142ZM149 6V12H156V6Z"/>
+      <path transform="translate(-4)" d="M73 26L80 0H90L97 26H90L89 21H81L80 26ZM82 15H88L85 5Z"/>
+      <path transform="translate(-3)" d="M92 0H99L104 20L109 0H116L109 26H99Z"/>
+      <path transform="translate(-4)" d="M119 0H138V6H126V10H137V16H126V20H138V26H119Z"/>
+      <path transform="translate(-5)" d="M142 0H159L163 4V14L159 17L166 26H157L151 18H149V26H142ZM149 6V12H156V6Z"/>
     </svg
-    ><span style="font:600 11px monospace;letter-spacing:1.6px;color:#ff7566;margin-right:6px">LABS</span><button id="newProject">New</button><button id="open" data-icon="M2 18V5h7l3 3h10v10z M2 11h20">Open SCAD</button
+    ><span style="font:700 11px Segoe UI,sans-serif;letter-spacing:1px;color:#ff7566;margin-right:9px">LABS</span><button id="newProject">New</button><button id="open" data-icon="M2 18V5h7l3 3h10v10z M2 11h20">Open SCAD</button
     ><button id="tool" data-icon="M3 6h18M3 12h18M3 18h18M8 3v6M16 9v6M9 15v6">
       Tools</button
     ><button id="edit" data-icon="M7 6l-6 6 6 6M17 6l6 6-6 6M14 3l-4 18">
@@ -587,20 +616,27 @@ body.intake #accountMenu,body.final #accountMenu{margin-left:auto}
 <button class="primary" id="savePrint">Export STL</button><div id="launchSlot"></div>
 <button id="returnDesign">← Back to Design</button></section>
 <section id="chat">
-  <div id="panelTabs"><button class="selected" id="chatTab">Chat</button><button id="layout">Parameters</button><button id="hidePanel" title="Hide panel · Tab">»</button></div>
-  <h2 id="projectName">Project</h2><p id="guide"></p>
-
-  <details id="historyBox"><summary>Version History</summary><div id="revisions"></div></details><details><summary>Checklist</summary><div id="checkSummary" class="reviewText"></div><button id="reviewAgain">Review references</button></details>
+  <div id="panelTabs"><button class="selected" id="chatTab">Ask Codex</button><button id="layout">Parameters</button><button id="hidePanel" title="Hide panel · Tab">»</button></div>
+  <div id="designHead"><h2 id="projectName">Project</h2><strong id="activeVersion">Original</strong></div>
+  <div id="designInfo">
+    <details id="historyBox"><summary>Version History</summary><div id="revisions"></div></details>
+    <details><summary>Checklist</summary><div id="checkSummary" class="reviewText"></div><button id="reviewAgain">Review references</button></details>
+  </div>
   <div id="messages"></div>
-  <div class="labTop"><span>References</span><button id="pair">Capture</button></div>
-  <div id="photos" style="display:flex;gap:8px;overflow:auto;flex:none"></div>
   <div id="composer">
-    <div id="pointList"></div><button id="pickPoint">＋ Pick a point</button>
-    <textarea id="promptText" placeholder="Describe a change, e.g. move point 1 inwards by 2 mm." maxlength="5000"></textarea>
-    <small>Includes current SCAD, parameters, project notes and checklist. Only checked photos and marked points are attached.</small>
-    <button id="inspectSend">Preview request</button>
-    <div id="connection" role="status" aria-atomic="true"></div>
+    <label for="promptText" class="kicker">Describe your change</label>
+    <textarea id="promptText" placeholder="Example · Make the opening 2 mm wider. Keep the outside dimensions." maxlength="5000"></textarea>
+    <div id="pointList"></div>
+    <div id="attachmentTools"><button id="pickPoint">＋ Mark point</button><button id="pair">Capture</button></div>
+    <div id="photos" style="display:flex;gap:8px;overflow:auto;flex:none"></div>
+    <button id="inspectSend"><span>Preview request</span><span id="attachmentCount"></span></button>
+    <div id="requestState" hidden>
+      <div id="stateHeader"><strong id="stateLabel"></strong><time id="stateTime"></time></div>
+      <div id="connection" role="status" aria-atomic="true"></div>
+      <button id="viewReply" hidden>View version</button>
+    </div>
     <div class="labTop"><button id="demoRun">Try offline</button><button id="submitTurn">Send to Codex ↗</button></div>
+    <p id="guide"></p>
   </div>
 </section>
 
@@ -679,7 +715,7 @@ body.intake #accountMenu,body.final #accountMenu{margin-left:auto}
         · Zoom
       </div>
     </div>
-    <aside><div id="paramNav"><button id="backChat">Chat</button><button class="selected" disabled>Parameters</button></div>
+    <aside><div id="paramNav"><button id="backChat">Ask Codex</button><button class="selected" disabled>Parameters</button></div>
       <h2 style="margin-top:18px">Parameters</h2>
       <small style="display:block;margin:-6px 0 12px;color:#b8aca3">Drag to preview. Release to render. Shift for fine adjustment.</small>
       <button id="reload" hidden>File changed · Reload</button>

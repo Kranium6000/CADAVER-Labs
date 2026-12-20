@@ -179,6 +179,24 @@ Sending…|Skickar…
 No model returned. Your draft is still here.|Ingen modell returnerades. Ditt utkast finns kvar.
 Codex returned identical code. Your message is still here. Review the reply above.|Codex returnerade identisk kod. Ditt meddelande finns kvar. Läs svaret ovan.
 Version saved. Could not display it.|Versionen sparades men kunde inte visas.
+Ask Codex|Fråga Codex
+Describe your change|Beskriv ändringen
+Example · Make the opening 2 mm wider. Keep the outside dimensions.|Exempel · Gör öppningen 2 mm bredare. Behåll yttermåtten.
+Use Parameters for local edits. When the preview looks right, choose Final Form.|Ändra mått lokalt under Parametrar. Välj Final Form när du är nöjd med förhandsvisningen.
+View version|Visa version
+Request in progress|Förfrågan pågår
+No new version|Ingen ny version
+Version saved|Version sparad
+Preview failed|Förhandsvisningen misslyckades
+Check Version History|Kontrollera versionshistoriken
+Unsuccessful requests|Misslyckade förfrågningar
+Reuse message|Återanvänd meddelandet
+Replace your current draft?|Ersätta ditt utkast?
+No confirmed result. Check Version History before sending again.|Inget bekräftat resultat. Kontrollera versionshistoriken innan du skickar igen.
+Codex returned identical code. Edit your request and try again.|Codex returnerade identisk kod. Ändra din förfrågan och försök igen.
+Codex finished without a readable response. Try again.|Codex avslutades utan ett läsbart svar. Försök igen.
+Photos|Foton
+Points|Punkter
 Request failed|Förfrågan misslyckades
 Send to Codex ↗|Skicka till Codex ↗
 Try offline|Testa offline
@@ -373,6 +391,7 @@ function translate(s){
  .replace("of area","av ytan").replace("Current preview · assumes a closed mesh","Aktuell förhandsvisning · förutsätter en sluten modell");
  const key=s.trim().replace(/\s+/g," ");
  const result=Object.hasOwn(sv,key)?sv[key]:key
+ .replace(/^External file operation blocked · (\w+)\. Request a self-contained model\.$/,"Extern filåtgärd blockerad · $1. Be om en fristående modell.")
  .replace(/^Rendering /,"Renderar ").replace(/^Previewing /,"Förhandsvisar ").replace(/^Loading mesh /,"Läser modell ")
  .replace(/^Downloading /,"Hämtar ").replace(/^Update & Restart /,"Uppdatera och starta om ").replace(/^Update v/,"Uppdatera till v")
  .replace(/ · Brief$/," · Beskrivning").replace(/ · References$/," · Underlag").replace(/ · Cached · /," · Cachelagrad · ")

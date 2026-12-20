@@ -171,7 +171,7 @@ function setStage(i){
  $("finishPanel").hidden=i!==3;$("description").textContent=$("briefInput").value;
  $("workflow").scrollTop=0;
 
- if(i===1)$("photoSlot").append($("photos"));else $("composer").before($("photos"));
+ if(i===1)$("photoSlot").append($("photos"));else $("inspectSend").before($("photos"));
  if(i===3){
    $("printParts").append($("parts"));$("launchSlot").append($("slicer"));
    $("printStats").textContent=$("analysis").textContent;
@@ -181,7 +181,7 @@ function setStage(i){
  if(i!==2){$("tools").hidden=$("source").hidden=true;pickMode=false;pointButtons();}
  renderQuestions();briefState();printState();
  $("refTitle").textContent="References · "+project.name;
- $("guide").textContent="Edit dimensions locally in Parameters. For a design change, describe it below and send it to Codex. Check the result before Final Form.";
+ $("guide").textContent="Use Parameters for local edits. When the preview looks right, choose Final Form.";
  requestAnimationFrame(draw);
 }
 new MutationObserver(()=>{$("printStats").textContent=$("analysis").textContent;}).observe($("analysis"),{childList:true});
@@ -214,6 +214,7 @@ new MutationObserver(renderProjects).observe(document.documentElement,{attribute
 async function openFlow(route){
  welcome=!!project.welcome;
  flow=welcome?{}:await api("lab-flow");
+ restoreRequests();
  customTitle=false;
  $("projectTitle").value="";
  renderProjects();
@@ -222,6 +223,7 @@ async function openFlow(route){
  $("material").value=flow.material||"PLA";$("layer").value=flow.layer||"0.20 mm";
  $("slicer").hidden=true;
  for(const id of flow.photos||[]){attached.add(id);if($(id)){$(id).checked=true;$(id).parentElement.classList.add("included");}}
+ updateAttachments();
  if((project.code===blankSource||route==="recent")&&labRows.length&&!project.resume)activate(labRows.length);
  setStage(welcome?0:project.code===blankSource?(flow.brief?1:0):2);
 }

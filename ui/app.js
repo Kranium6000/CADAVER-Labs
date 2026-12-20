@@ -1488,7 +1488,11 @@ async function run() {
         clearBaseline();
         sliderGesture = false;
         feedback("Failed");
-        if(waitingForPreview)sendStatus("error",Locale.translate("Version saved. Could not display it.")+" · "+e.message);
+        if(waitingForPreview){
+          const reason=Locale.translate("Version saved. Could not display it.")+" · "+e.message;
+          sendStatus("preview",reason);
+          if(previewRequest)recordRequest(previewRequest,"preview",reason);
+        }
         msg(e.message);
         if (mesh) mesh.visible = false;
         if(previousFull && previousFull !== mesh?.geometry) previousFull.dispose();
@@ -1500,7 +1504,7 @@ async function run() {
     }
   }
   busy = false;
-  if(waitingForPreview)endModelWait();
+  if(waitingForPreview){previewRequest=null;endModelWait();}
   if(stageIndex===3)printState();
 }
 function add(parent, tag, text) {
@@ -2098,6 +2102,7 @@ function updateMark(){
  });
 }
 function pointButtons(){
+ updateAttachments();
  view.querySelectorAll(".extraMark").forEach(n=>n.remove());
  $("pointList").replaceChildren();
  currentPoints().forEach((xyz,i)=>{
@@ -2132,6 +2137,7 @@ canvas.addEventListener("pointerdown",e=>{
 },true);
 function populate(){
   const revs=$("revisions"), feed=$("messages");
+  $("activeVersion").textContent=selectedRev?"V"+selectedRev:"Original";
   revs.replaceChildren(); feed.replaceChildren();
   for(let i=0;i<=labRows.length;i++){
     const button=add(revs,"button",i?"V"+i:"Original");
@@ -2151,6 +2157,7 @@ function populate(){
     add(feed,"p","Describe the change below. For a precise location, click Mark point and then a surface.");
     if(project.name==="Tray")add(feed,"p","Try offline raises the sample tray to 50 mm without contacting Codex.");
   }
+  renderAttempts();
   feed.scrollTop=feed.scrollHeight;
   revs.querySelector(".selected")?.scrollIntoView({block:"nearest",inline:"nearest"});
   $("demoRun").hidden=!project.code.includes("height = 30; // [12:1:110]") || project.name!=="Tray";
@@ -2254,7 +2261,7 @@ function elapsedLabel(started){
  const elapsed=Math.floor((Date.now()-started)/1000);
  return Math.floor(elapsed/60)+":"+String(elapsed%60).padStart(2,"0");
 }
-let modelTimer,waitingForPreview=false;
+let modelTimer,waitingForPreview=false,previewRequest=null;
 function beginModelWait(label){
  clearInterval(modelTimer);waitingForPreview=false;
  const started=Date.now();
@@ -2302,62 +2309,139 @@ $("inspectSend").onclick=async()=>{
     }catch{add(block,"p","Photo preview unavailable.");}
   }
 };
-function sendStatus(state,message){
+const stateNames={blocked:"Not sent",pending:"Request in progress",error:"Request failed",unchanged:"No new version",done:"Version saved",preview:"Preview failed",unknown:"Check Version History"};
+function updateAttachments(){
+ $("attachmentCount").textContent=Locale.translate("Photos")+" "+attached.size+" · "+Locale.translate("Points")+" "+currentPoints().length;
+}
+new MutationObserver(updateAttachments).observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
+function renderAttempts(){
+ const feed=$("messages");
+ feed.querySelector(".requestLog")?.remove();
+ if(!flow.attempts?.length)return;
+ const log=add(feed,"details");log.className="requestLog";
+ add(log,"summary","Unsuccessful requests");
+ log.open=["error","preview","unchanged"].includes(flow.lastRequest?.state);
+ for(const item of flow.attempts||[]){
+   const card=add(log,"div");card.className="attempt";
+   add(card,"b",stateNames[item.state]);
+   add(card,"small",new Date(item.time).toLocaleString()+" · "+(item.parent?"V"+item.parent:Locale.translate("Original")));
+   add(card,"p",item.message).dataset.verbatim="";
+   add(card,"p",item.reason);
+   const reuse=add(card,"button","Reuse message");
+   reuse.onclick=()=>{
+     const field=$("promptText");
+     if(pendingTurn||field.value.trim()&&field.value!==item.message&&!confirm(Locale.translate("Replace your current draft?")))return;
+     field.value=item.message;field.focus();
+   };
+ }
+}
+function restoreRequests(){
+ $("requestState").hidden=true;$("viewReply").hidden=true;
+ const item=flow.lastRequest;
+ if(item){
+   if(item.state==="pending"){
+     const found=labRows.find(r=>r.request?.requestId===item.id);
+     item.state=found?"done":"unknown";
+     item.reason=found?"V"+found.index+" saved locally":"No confirmed result. Check Version History before sending again.";
+   }
+   sendStatus(item.state,item.reason,item.time);
+   if(item.state!=="done"&&!$("promptText").value)$("promptText").value=item.message;
+ }
+ renderAttempts();
+}
+function recordRequest(request,state,reason){
+ const item={id:request.requestId,parent:request.parent,message:request.message,time:Date.now(),state,reason:reason.slice(0,1500)};
+ flow.lastRequest=item;
+ if(state==="done"){
+   const log=$("messages").querySelector(".requestLog");
+   if(log)log.open=false;
+   $("messages").scrollTop=$("messages").scrollHeight;
+ }
+ if(["unchanged","error","preview"].includes(state)){
+   flow.attempts=[...(flow.attempts||[]),item].slice(-4);
+   renderAttempts();
+   $("messages").scrollTop=$("messages").scrollHeight;
+ }
+ persistFlow();
+}
+function sendStatus(state,message,time=Date.now()){
+ const panel=$("requestState");
+ panel.hidden=false;panel.dataset.state=state;
+ $("stateLabel").textContent=stateNames[state];
+ $("stateTime").textContent=new Date(time).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
+ $("viewReply").hidden=true;
  const box=$("connection");
  box.dataset.state=state;
  box.textContent=message;
  box.scrollTop=0;
- if(stageIndex===2)$("submitTurn").scrollIntoView({block:"nearest"});
+ if(stageIndex===2){
+   if(state!=="pending")document.body.classList.remove("params","focus");
+   $("submitTurn").scrollIntoView({block:"nearest"});
+ }
 }
 async function requestRevision(demo,fromReview=false){
   if(pendingTurn)return;
-  const blocked=reason=>sendStatus("blocked",Locale.translate("Not sent")+" · "+Locale.translate(reason));
+  const blocked=reason=>sendStatus("blocked",reason);
   if(busy)return blocked("Wait for rendering to finish, then send again.");
   if(difference)return blocked("Turn off Diff, then send again.");
   const message=fromReview?(project.code===blankSource?"Create the first parametric model from the approved brief and checklist.":"Revise the current model using the approved brief and checklist."):demo?"Raise the tray to 50 mm.":$("promptText").value.trim();
   if(!message){$("promptText").focus();return blocked("Describe a change before sending.");}
   if(!demo && $("code").value!==project.code.replace(/\r\n?/g,"\n")) return blocked("Apply or discard your code edits first.");
   const request=revisionPayload(message,demo,fromReview);
+  const design=!demo&&!fromReview;
+  if(design)request.requestId=crypto.randomUUID();
+  const report=(state,reason)=>{
+    sendStatus(state,reason);
+    if(design)recordRequest(request,state,reason);
+  };
   pendingTurn=true;
   beginModelWait(demo?"Preparing local example…":request.code===blankSource?"Generating model with Codex…":"Revising model with Codex…");
-  const keys=["open","newProject","submitTurn","demoRun","apply","promptText"];
+  const keys=["open","newProject","submitTurn","demoRun","apply","promptText","inspectSend","pair"];
   keys.forEach(id=>$(id).disabled=true);
   $("submitTurn").textContent=demo?"Preparing local example…":"Sending…";
-  sendStatus("pending",demo?"Preparing local example…":"Waiting for Codex…");
+  report("pending",demo?"Preparing local example…":"Waiting for Codex…");
   let saved=false;
   try{
     const row=await api(demo?"lab-demo":"lab-send",request);
+    if(row?.unchanged||(!demo&&row?.code&&row.code.replace(/\r\n?/g,"\n").trim()===request.code.replace(/\r\n?/g,"\n").trim())){
+      showAccount(true);
+      report("unchanged",Locale.translate("Codex returned identical code. Edit your request and try again.")+(row.note?"\n"+row.note:""));
+      return;
+    }
     if(!row?.code||!row.request)throw Error(Locale.translate("No model returned. Your draft is still here."));
     saved=true;
     if(!demo)showAccount(true);
     $("modelPhase").textContent="Saving model…";
     labRows.push(row);
-    if(!demo&&!fromReview&&row.code.replace(/\r\n?/g,"\n").trim()===request.code.replace(/\r\n?/g,"\n").trim()){
-      populate();
-      sendStatus("blocked","Codex returned identical code. Your message is still here. Review the reply above.");
-      return;
-    }
     if(request.code===blankSource){
       try{revision=await api("first-source",{code:row.code});originalSource=row.code;}
       catch(e){msg("Draft saved in Version History · "+e.message);}
     }
     if(!fromReview)for(const id of request.photos){attached.delete(id);const box=$(id);if(box){box.checked=false;box.parentElement.classList.remove("included");}}
-    if(!demo&&!fromReview){$("promptText").value="";persistFlow();}
+    updateAttachments();
+    if(design&&$("promptText").value.trim()===message)$("promptText").value="";
     if(JSON.stringify(request.params)===JSON.stringify(snapshot()) && $("code").value===project.code.replace(/\r\n?/g,"\n") && !busy){
       activate(labRows.length);
       if(busy){waitingForPreview=true;$("modelPhase").textContent="Rendering 3D preview…";}
-      sendStatus("done","V"+row.index+" saved locally");
+      report("done","V"+row.index+" saved locally");
+      if(design&&busy)previewRequest=request;
     } else {
       populate();
-      sendStatus("done","V"+row.index+" ready · Select to preview");
+      report("done","V"+row.index+" ready · Select to preview");
+      if(design){
+        const index=labRows.length;
+        $("viewReply").hidden=false;
+        $("viewReply").onclick=()=>{if(!busy&&!pendingTurn){activate(index);$("viewReply").hidden=true;}};
+      }
     }
   } catch(e){
-    sendStatus("error",Locale.translate(saved?"Version saved. Could not display it.":"Request failed")+" · "+Locale.translate(e.message));
+    report(saved?"preview":"error",Locale.translate(e.message||"Request failed"));
   }
   finally {$("submitTurn").textContent="Send to Codex ↗";if(!waitingForPreview)endModelWait();pendingTurn=false;keys.forEach(id=>$(id).disabled=false);}
 }
 $("demoRun").onclick=()=>requestRevision(true);
-$("submitTurn").onclick=()=>requestRevision(false);
+$("submitTurn").onclick=()=>requestRevision(false).catch(e=>sendStatus("error",e.message));
+$("chatTab").onclick=()=>$("promptText").focus();
 
 const attached=new Set(), seenPhotos=new Set();
 let photoEpoch=0, pairTimer, pairUntil=0, readingEpoch;
@@ -2397,7 +2481,7 @@ async function refreshPhotos(){
       box.onchange=()=>{
         if(box.checked&&attached.size>=6){box.checked=false;msg("Select up to six photos");}
         if(box.checked)attached.add(id);else attached.delete(id);
-        cell.classList.toggle("included",box.checked);
+        cell.classList.toggle("included",box.checked);updateAttachments();
       };
       const img=add(cell,"img","");
       img.src=photo.thumb; img.alt="Edit photo";img.title=photo.note||"Edit photo";
