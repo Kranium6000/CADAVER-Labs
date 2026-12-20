@@ -1,6 +1,7 @@
 // Exercise PeerJS and actual Edge RTCDataChannels; keep the signaling service offline.
 module.exports=async browser=>{
  const page=await browser.newPage();
+ page.on("pageerror",error=>console.error(error.message));
  await page.route("https://capture.test/**",r=>r.fulfill({contentType:"text/html",body:"<body></body>"}));
  await page.goto("https://capture.test/");
  await page.evaluate(()=>{

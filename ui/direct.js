@@ -50,7 +50,7 @@ window.Direct=(()=>{
    p.on("open",()=>ready(id+"."+secret));
    p.on("error",()=>status("Connection failed. Restart Capture or use local HTTP."));
    p.on("connection",c=>{
-     if(!alive()||active?.open||c.serialization!=="none")return c.close();
+     if(!alive()||active?.open||c.serialization!=="raw")return c.close();
      c.on("open",()=>{
        if(!alive()||active?.open)return c.close();
        active=c;receive(c.dataChannel);status("Phone connected · Direct WebRTC");
@@ -91,7 +91,7 @@ window.Direct=(()=>{
    const timer=setTimeout(failed,18000);
    p.on("error",failed);
    p.on("open",()=>{
-     const c=p.connect(id,{serialization:"none",reliable:true});
+     const c=p.connect(id,{serialization:"raw",reliable:true});
      c.on("open",()=>{clearTimeout(timer);dc=c.dataChannel;dc.binaryType="arraybuffer";status("Connected · Direct WebRTC");});
      c.on("close",failed);
    });
