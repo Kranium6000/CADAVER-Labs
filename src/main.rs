@@ -99,6 +99,32 @@ struct Project {
     last: Option<PathBuf>,
     resume: Option<Value>,
 }
+// Keep paths on this PC. Only entries from the saved list can be reopened.
+fn recent_projects(current: Option<&PathBuf>) -> Vec<PathBuf> {
+    let index = effects_path().with_file_name("labs-projects.json");
+    let mut list: Vec<PathBuf> = fs::read(&index).ok()
+        .and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let sample = home().join("Tray.scad");
+    list.retain(|p| p != &sample && p.is_absolute() &&
+        p.extension().and_then(|e|e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("scad")));
+    if let Some(path) = current.filter(|p| **p != sample) {
+        list.retain(|p| p != path);
+        list.insert(0,path.clone());
+        let tmp = index.with_extension(format!("{}.tmp",nonce()));
+        if let Ok(bytes) = serde_json::to_vec(&list) {
+            let _ = fs::create_dir_all(index.parent().unwrap());
+            if fs::write(&tmp,bytes).and_then(|_|fs::rename(&tmp,&index)).is_err(){
+                let _ = fs::remove_file(tmp);
+            }
+        }
+    }
+    list
+}
+fn project_list(current: Option<&PathBuf>) -> Value {
+    Value::Array(recent_projects(current).iter().map(|p|json!({
+        "id":p,"name":p.file_stem().unwrap_or_default().to_string_lossy()
+    })).collect())
+}
 impl Project {
     fn side(&self) -> PathBuf {
         self.path.with_extension("cadaver.json")
@@ -125,15 +151,36 @@ impl Project {
                 fs::write(path, data)?;
                 Ok(b"{}".to_vec())
             }
-            "open" | "init" | "new" => {
+            "home" | "init" if route=="home" || self.path.as_os_str().is_empty() => {
+                capture::close();
+                self.path.clear();
+                self.last=None;
+                self.resume=None;
+                let effects=fs::read(effects_path()).ok()
+                    .and_then(|b|serde_json::from_slice::<Value>(&b).ok()).unwrap_or_default();
+                Ok(serde_json::to_vec(&json!({"welcome":true,"name":"","variants":{},
+                    "code":"// CADAVER LABS blank project","projects":project_list(None),
+                    "locale":fs::read_to_string(effects_path().with_file_name("language.txt")).unwrap_or_default(),
+                    "effects":effects}))?)
+            }
+            "open" | "init" | "new" | "recent" => {
                 let p = if route=="new" {
-                    let path=pick(&self.window,"new","")?;
+                    let title=v["title"].as_str().unwrap_or("").trim();
+                    let suggested=if title.is_empty() || title.len()>320 ||
+                        title.chars().any(|c|c.is_control() || r#"<>:"/\|?*"#.contains(c)) {
+                        String::new()
+                    } else { format!("{title}.scad") };
+                    let path=pick(&self.window,"new",&suggested)?;
                     if !path.to_string_lossy().to_lowercase().ends_with(".scad") || path.with_extension("cadaver.json").exists(){
                         return Err("Choose a new .scad filename".into());
                     }
                     let mut f=fs::File::create_new(&path).map_err(|_|"Choose a new writable filename")?;
                     std::io::Write::write_all(&mut f,b"// CADAVER LABS blank project")?;
                     path
+                } else if route=="recent" {
+                    let wanted=PathBuf::from(v["id"].as_str().ok_or("Missing project")?);
+                    recent_projects(None).into_iter().find(|p|*p==wanted)
+                        .filter(|p|p.is_file()).ok_or("Project unavailable. Locate the file using Open SCAD.")?
                 } else if route == "open" {
                     pick(&self.window, "open", "")?
                 } else {
@@ -155,7 +202,7 @@ impl Project {
                 self.path = p;
                 self.last = None;
                 Ok(serde_json::to_vec(
-                    &json!({"locale":fs::read_to_string(effects_path().with_file_name("language.txt")).unwrap_or_default(),"welcome":route=="init" && std::env::args_os().nth(1).is_none(),"effects":effects,"name":self.path.file_stem().unwrap().to_string_lossy(),"code":code,"resume":self.resume.take(),"revision":self.revision()?,"variants":presets}),
+                    &json!({"locale":fs::read_to_string(effects_path().with_file_name("language.txt")).unwrap_or_default(),"welcome":false,"projects":project_list(Some(&self.path)),"effects":effects,"name":self.path.file_stem().unwrap().to_string_lossy(),"code":code,"resume":self.resume.take(),"revision":self.revision()?,"variants":presets}),
                 )?)
             }
             "first-source" => {
@@ -181,7 +228,7 @@ impl Project {
                 Ok(vec![])
             }
             "render" | "export" => {
-                let dir = self.path.parent().unwrap();
+                let dir = self.path.parent().ok_or("Open a project first")?;
                 let id = nonce();
                 let src = dir.join(format!(".cadaver-{id}.scad"));
                 let target = std::env::temp_dir().join(format!("{id}.stl"));
@@ -306,11 +353,11 @@ fn main() -> Result<()> {
     let path = std::env::args_os()
         .nth(1)
         .map(PathBuf::from)
-        .unwrap_or_else(|| home().join("Tray.scad"));
+        .unwrap_or_default();
     let mut project = Project {
         stops: Stops::default(),
         window: String::new(),
-        path: std::path::absolute(path)?,
+        path: if path.as_os_str().is_empty(){path}else{std::path::absolute(path)?},
         last: None,
         resume: None,
     };
@@ -349,7 +396,7 @@ fn main() -> Result<()> {
         let session: Value = serde_json::from_slice(&fs::read(&file)?)?;
         project.path = PathBuf::from(session["path"].as_str().ok_or("Missing path")?);
         project.resume = Some(session["state"].clone());
-        if project.path.is_file() {
+        if project.path.is_file() || project.path.as_os_str().is_empty() {
             let _ = fs::remove_file(file);
         }
     }

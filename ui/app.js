@@ -1800,10 +1800,14 @@ $("save").onclick = async () => {
   variants(name);
   msg("Variant saved · parameter values only");
 };
-async function load(route) {
+async function load(route,options={}) {
   const first=!project;
-  if(!first)await persistFlow();
-  project = await api(route);
+  if(!first){
+    if(welcome&&route!=="new"&&($("briefInput").value.trim()||$("projectTitle").value.trim())&&
+       !confirm(Locale.translate("Discard this unsaved brief?")))return;
+    await persistFlow();
+  }
+  project = await api(route,options);
   if(first) Locale.init(project.locale,mode=>api("locale",{mode}));
   Locale.reset();
   if(first) initEffects(project.effects || {});
@@ -2110,7 +2114,7 @@ async function startLab(saved){
   $("promptText").value="";
   resetMark();
   selectedRev=0;
-  labRows=await api("lab-history");
+  labRows=project.welcome?[]:await api("lab-history");
   if(saved){
     selectedRev=Math.min(saved.selectedRev,labRows.length);
     $("promptText").value=saved.draft;
@@ -2175,7 +2179,7 @@ function resetPhotos(){
   attached.clear();seenPhotos.clear();
   $("photos").replaceChildren();
   $("pairBox").close();$("editBox").close();$("videoReview").close();
-  refreshPhotos().catch(e=>msg(e.message));
+  if(!project.welcome)refreshPhotos().catch(e=>msg(e.message));
 }
 async function refreshPhotos(){
   const epoch=photoEpoch;

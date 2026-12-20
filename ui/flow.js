@@ -26,9 +26,10 @@ function stepState(){
 function briefState(){
  $("briefProject").textContent=welcome?"New project":project.name;
  $("briefHint").classList.remove("warn");
- $("briefHint").textContent=welcome?"Next, choose a filename for your new SCAD project. You can reopen it later with Open SCAD.":"Your brief and notes are stored locally for this file.";
+ $("briefHint").textContent=welcome?"Choose where to save your project next. The filename becomes the project name.":"Your brief and notes are stored locally for this file.";
  $("continueBrief").textContent=welcome?"Save & continue →":"Continue to References →";
- $("openExisting").hidden=!welcome;
+ $("emptyBrief").disabled=welcome;
+ for(const id of ["projectTitle","titleLabel"])$(id).hidden=!welcome;
 }
 function referenceState(){
  const count=$("photos").querySelectorAll('input[type="checkbox"]').length;
@@ -132,7 +133,7 @@ function setStage(i){
  const c=document.body.classList;
  c.toggle("intake",i<2);c.toggle("final",i===3);c.remove("params","focus");
  $("workflow").hidden=i>=2;$("start").hidden=i!==0;$("refs").hidden=i!==1;
- $("sample").hidden=!welcome;$("approve").hidden=i!==2;
+ $("approve").hidden=i!==2;
  $("finishPanel").hidden=i!==3;$("description").textContent=$("briefInput").value;
  $("workflow").scrollTop=0;
  $(i===1?"accountSlot":"accountHome").append($("accountBar"));
@@ -151,18 +152,39 @@ function setStage(i){
 }
 new MutationObserver(()=>{$("printStats").textContent=$("analysis").textContent;}).observe($("analysis"),{childList:true});
 async function openFlow(route){
- flow=await api("lab-flow");
- welcome=route==="init"&&!!project.welcome&&!project.resume&&!window.labStarted;window.labStarted=true;
+ welcome=!!project.welcome;
+ flow=welcome?{}:await api("lab-flow");
+ customTitle=false;
+ $("projectTitle").value="";
+ const list=$("projectList");list.replaceChildren();
+ $("noProjects").hidden=!!project.projects?.length;
+ for(const [i,item] of (project.projects||[]).entries()){
+   const button=add(list,"button",item.name);
+   button.title=item.id;
+   if(!welcome&&i===0)button.setAttribute("aria-current","true");
+   button.onclick=()=>fileAction(()=>load("recent",{id:item.id}));
+ }
  $("briefInput").value=welcome?"":flow.brief||"";
  $("refNotes").value=flow.notes||"";$("reviewStatus").textContent="";
  $("material").value=flow.material||"PLA";$("layer").value=flow.layer||"0.20 mm";
  $("slicer").hidden=true;
  for(const id of flow.photos||[]){attached.add(id);if($(id)){$(id).checked=true;$(id).parentElement.classList.add("included");}}
- if(project.code===blankSource&&labRows.length)activate(labRows.length);
+ if((project.code===blankSource||route==="recent")&&labRows.length&&!project.resume)activate(labRows.length);
  setStage(welcome?0:project.code===blankSource?(flow.brief?1:0):2);
 }
-$("sample").onclick=()=>{welcome=false;$("briefInput").value=flow.brief||"";setStage(2);};
-$("newProject").onclick=()=>fileAction(()=>load("new"));
+let customTitle=false;
+function projectTitle(text,suggest=true){
+ const title=(suggest?text.trim().split(/[!?\n]|\.(?:\s|$)/)[0]
+   .replace(/^(?:i (?:need|want|would like)|jag (?:behöver|vill ha))\s+(?:(?:a|an|en|ett)\s+)?/i,""):text.trim())
+   .replace(/[<>:"/\\|?*\x00-\x1f]/g," ").replace(/\s+/g," ").trim().replace(/\.scad$/i,"")
+   .slice(0,80).replace(/[. ]+$/,"");
+ return /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(title)?"_"+title:!suggest?title:title.charAt(0).toUpperCase()+title.slice(1);
+}
+$("projectTitle").oninput=()=>customTitle=!!$("projectTitle").value.trim();
+$("briefInput").addEventListener("input",()=>{
+ if(welcome&&!customTitle)$("projectTitle").value=projectTitle($("briefInput").value).slice(0,56).trim();
+});
+$("emptyBrief").onclick=$("newProject").onclick=()=>fileAction(()=>load("home"));
 $("continueBrief").onclick=async()=>{
  const brief=$("briefInput").value.trim();
  if(!brief && (welcome||project.code===blankSource)){
@@ -170,7 +192,11 @@ $("continueBrief").onclick=async()=>{
    $("briefHint").classList.add("warn");return $("briefInput").focus();
  }
  if(welcome){
-   await fileAction(()=>load("new"));
+   const title=projectTitle($("projectTitle").value||brief, !customTitle);
+   if(!title){$("briefHint").textContent="Enter a project name.";$("projectTitle").focus();return;}
+   $("continueBrief").disabled=true;
+   try{await fileAction(()=>load("new",{title}));}
+   finally{$("continueBrief").disabled=false;}
    if(welcome){$("briefHint").textContent="Choose a new .scad filename to continue. Your description is still here.";return;}
    $("briefInput").value=brief;
  }

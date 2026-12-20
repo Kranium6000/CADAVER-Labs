@@ -59,6 +59,7 @@ jobs:
         with:
           name: Layouts
           path: |
+            Start.png
             Brief.png
             References.png
             Final.png
@@ -100,6 +101,7 @@ jobs:
           $exe="$env:LOCALAPPDATA/Programs/CADAVER-Lab/cadaver.exe"
           & "$env:LOCALAPPDATA/Programs/CADAVER-Lab/speech/whisper-cli.exe" -m "$env:LOCALAPPDATA/Programs/CADAVER-Lab/speech/model.bin" -l en -oj -ml 54 -sow -of speech-test -f sample.wav
           if ($LASTEXITCODE -or !((Get-Content speech-test.json -Raw | ConvertFrom-Json).transcription.text -join ' ' -match 'country')) {throw 'Local speech check failed'}
+          Copy-Item Tray.scad "$env:LOCALAPPDATA/Programs/CADAVER-Lab/Tray.scad"
           foreach ($case in @('--self-test','--lab-test')){
             $p=Start-Process $exe -ArgumentList $case -PassThru
             if (!$p.WaitForExit(60000) -or $p.ExitCode) {throw "Failed $case"}

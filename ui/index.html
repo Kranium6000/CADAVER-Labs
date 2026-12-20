@@ -462,6 +462,17 @@ body.intake #updates,body.final #updates{margin-left:auto}
 #videoReview #videoStill{height:19vh!important}
 @media(max-width:1100px){header .wordmark{width:112px}header button{font-size:12px;padding:7px}header button svg{display:none}#steps button{padding:0 12px}}
 @media(max-width:850px){#workflow .columns{grid-template-columns:1fr}#steps button{font-size:13px;padding:0 6px}}
+#workflow #start{display:grid;grid-template-columns:clamp(175px,22vw,280px) minmax(0,680px);gap:clamp(24px,5vw,80px);max-width:1100px;margin:3vh auto}
+#workflow #start[hidden]{display:none}
+#projectRail{border-right:1px solid #393939;padding-right:18px;min-width:0}
+#projectRail h2{margin-bottom:16px}
+#projectRail button{display:block;width:100%;text-align:left;overflow-wrap:anywhere;margin:4px 0;padding:10px}
+#projectList{max-height:52vh;overflow:auto}
+#projectList button{background:transparent;border-color:transparent}
+#projectList button:hover,#projectList button[aria-current=true]{background:#302624;border-color:#694038}
+#projectTitle{box-sizing:border-box;width:100%;font-size:18px;padding:12px;margin:6px 0 16px;background:#202021;color:#fff0dc;border:1px solid #494949;border-radius:6px}
+#briefForm{min-width:0}
+#briefForm label{display:block}
 </style>
   <body class="compact">
   <header>
@@ -502,13 +513,20 @@ body.intake #updates,body.final #updates{margin-left:auto}
 <div id="resizePanel"></div>
 <div id="workflow" hidden>
 <section id="start">
+<nav id="projectRail"><h2>Projects</h2><button id="emptyBrief">＋ New project</button>
+<button id="openExisting">Open SCAD</button><div id="projectList" data-verbatim></div>
+<p id="noProjects">Your projects will appear here.</p></nav>
+<div id="briefForm">
 <span class="kicker" id="briefProject"></span>
 <h1>What are we making?</h1>
 <p>Describe the part, what it attaches to and what it should do. You can add photos and exact dimensions next.</p>
+<label for="projectTitle" id="titleLabel">Project name</label>
+<input id="projectTitle" maxlength="80" placeholder="Suggested from your brief" autocomplete="off">
+<label for="briefInput">Brief</label>
 <textarea id="briefInput" aria-label="Project brief" rows="4" maxlength="3000" placeholder="I need a new handle for a wardrobe key. Keep the metal shaft and clamp it between two printed halves."></textarea>
 <div id="briefHint" role="status"></div>
-<div class="flowRow" style="margin-top:18px"><button id="openExisting">Open an existing SCAD</button><button id="sample">Explore sample</button><button id="continueBrief" class="primary">Continue →</button></div>
-</section>
+<div class="flowRow" style="margin-top:18px"><button id="continueBrief" class="primary">Continue →</button></div>
+</div></section>
 <section id="refs" hidden>
 <div class="flowRow"><h1 id="refTitle">References</h1><button id="editBrief">Edit brief</button></div><p id="description"></p>
 <div class="columns"><div class="card">

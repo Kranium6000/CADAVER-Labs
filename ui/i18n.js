@@ -26,7 +26,15 @@ What are we making?|Vad ska vi bygga?
 Project brief|Projektbeskrivning
 Describe the part, what it attaches to and what it should do. You can add photos and exact dimensions next.|Beskriv delen, var den ska sitta och vad den ska göra. I nästa steg kan du lägga till foton och exakta mått.
 I need a new handle for a wardrobe key. Keep the metal shaft and clamp it between two printed halves.|Jag behöver ett nytt grepp till en garderobsnyckel. Behåll metallskaftet och kläm fast det mellan två utskrivna halvor.
-Explore sample|Utforska exempel
+Projects|Projekt
+＋ New project|＋ Nytt projekt
+Project name|Projektnamn
+Suggested from your brief|Föreslås utifrån beskrivningen
+Your projects will appear here.|Dina projekt visas här.
+Choose where to save your project next. The filename becomes the project name.|Välj var du vill spara projektet i nästa steg. Filnamnet blir projektets namn.
+Project unavailable. Locate the file using Open SCAD.|Projektet är inte tillgängligt. Leta upp filen med Öppna SCAD.
+Discard this unsaved brief?|Kasta den osparade beskrivningen?
+Enter a project name.|Ange ett projektnamn.
 Continue →|Fortsätt →
 Save & continue →|Spara och fortsätt →
 Continue to References →|Fortsätt till underlag →
