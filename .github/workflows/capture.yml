@@ -1,0 +1,35 @@
+name: Capture HTTPS
+on:
+  push:
+    branches: [main]
+    paths: ['ui/capture.html','ui/direct.js','.github/workflows/capture.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency: capture-pages
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          npm install --ignore-scripts --no-save peerjs@1.5.5 mediabunny@1.66.5
+          mkdir public
+          cp ui/capture.html public/index.html
+          cp ui/direct.js node_modules/peerjs/dist/peerjs.min.js public/
+          cp node_modules/mediabunny/dist/bundles/mediabunny.cjs public/media.js
+          cp node_modules/mediabunny/LICENSE* public/media-license.txt
+          cp node_modules/peerjs/LICENSE* public/peer-license.txt
+          echo 1 > public/protocol.txt
+          node --check public/direct.js
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - id: deploy
+        uses: actions/deploy-pages@v4

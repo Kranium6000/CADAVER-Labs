@@ -15,7 +15,7 @@ small,p{font-size:13px;color:#c0b9b1}#send{background:#e94939;border:0;color:whi
 <section id="videos"><label>Record video<input hidden id="record" type="file" capture="environment" accept="video/*"></label><label>Choose video<input hidden id="movie" type="file" accept="video/*"></label></section>
 <div id="clipPanel" hidden>
 <video id="film" playsinline controls preload="auto" style="width:100%;max-height:34vh"></video>
-<p>Up to 5 min · 2 GB. Say dimensions in Swedish and hold the calipers in view. Only audio and sampled frames go to the PC over local HTTP.</p>
+<p>Up to 5 min · 2 GB. Say dimensions aloud and hold the calipers in view. Only audio and sampled frames go to the PC <span id="transport">over local HTTP</span>.</p>
 <button id="uploadClip" style="background:#bf3228;width:100%">Send video evidence to PC</button>
 <button hidden id="framesOnly" style="width:100%;margin-top:8px">Send frames only · no audio</button>
 </div>
@@ -33,7 +33,28 @@ small,p{font-size:13px;color:#c0b9b1}#send{background:#e94939;border:0;color:whi
 const el=id=>document.getElementById(id), c=el("photo"),g=c.getContext("2d"),embedded=parent!==self;
 let queue=[],current,base,drag,selected,serial=0;
 const say=s=>el("status").textContent=s;
+const securePage=location.protocol==="https:";
+let direct;
 el("sources").hidden=embedded;
+if(securePage){
+ el("transport").textContent="via direct WebRTC";
+ el("sources").hidden=true;
+ say("Connecting to your PC…");
+ (async()=>{
+   if(embedded)throw Error("Open Capture directly.");
+   for(const src of ["./peerjs.min.js","./direct.js"]){
+     await new Promise((ok,fail)=>{
+       const tag=document.createElement("script");tag.src=src;tag.onload=ok;
+       tag.onerror=()=>fail(Error("Reload Capture."));document.head.append(tag);
+     });
+   }
+   direct=Direct.phone(location.hash.slice(1),s=>{say(s);el("sources").hidden=!s.startsWith("Connected");});
+ })().catch(e=>say(e.message));
+}
+function upload(type,body){
+ if(securePage)return direct(type,body);
+ return fetch(type?"/clip":"/photo",{method:"POST",headers:{"X-Capture":location.hash.slice(1)},body});
+}
 function draw(extra){
  g.drawImage(base,0,0,c.width,c.height);
  const w=c.width,h=c.height,s=Math.max(w,h)/360;
@@ -134,7 +155,7 @@ el("send").onclick=async()=>{
    const data={clean,marked:c.toDataURL("image/jpeg",.87),thumb:t.toDataURL("image/jpeg",.75),note:q.note,marks:q.marks};
    if(embedded)return parent.postMessage(data,location.origin);
    say("Sending to PC…");
-   const r=await fetch("/photo",{method:"POST",headers:{"X-Capture":location.hash.slice(1)},body:JSON.stringify(data)});
+   const r=await upload(0,JSON.stringify(data));
    if(!r.ok)throw Error("Check the session or image size.");
    queue.shift();
   }
@@ -236,7 +257,7 @@ async function recoverAAC(file){
 async function extractAudio(){
   if(!window.Mediabunny){
    await new Promise((ok,fail)=>{
-    const script=document.createElement("script");script.src="/media.js";
+    const script=document.createElement("script");script.src="./media.js";
     script.onload=ok;script.onerror=()=>fail(Error("Reconnect to Capture and retry."));
     document.head.append(script);
    });
@@ -295,7 +316,7 @@ async function sendVideo(silent){
   const packet=new Blob([new Uint32Array([bytes.length+(silent?0x40000000:0x80000000)]),bytes,audio]);
   if(packet.size>40000000)throw Error("Too much detail. Trim the clip and retry.");
   say(silent?"Sending frames only…":"Sending audio and frames…");
-  const res=await fetch("/clip",{method:"POST",headers:{"X-Capture":location.hash.slice(1)},body:packet});
+  const res=await upload(1,packet);
   if(!res.ok)throw Error("Check the session and try again.");
   say(silent?"Frames saved without audio. Enter notes in Evidence.":"Saved in Evidence. Open the video on your PC to transcribe.");
   el("clipPanel").hidden=true;URL.revokeObjectURL(film.src);movieFile=null;
