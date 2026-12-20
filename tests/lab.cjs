@@ -118,6 +118,17 @@ const fs=require("fs"), assert=require("node:assert/strict");
       }
       if(before.some((v,i)=>sample.attributes.position.array[i]!==v))throw Error("Geometry changed");
       sample.dispose();
+      // Floor + inside wall share an inward crease. Nearby detached
+      // triangles must remain clean even inside the volume filter radius.
+      const corner=new T.BufferGeometry();
+      corner.setAttribute("position",new T.Float32BufferAttribute([
+        0,0,0, 1,0,0, 0,1,0,  1,0,0, 1,1,0, 0,1,0,
+        0,0,0, 0,1,0, 0,0,1,
+        0,0,.01, 1,0,.01, 0,1,.01
+      ],3));
+      corner.computeVertexNormals();prepareBevel(corner);
+      if(corner.attributes.recess.array.some((v,i)=>v!==Number(i<9)))throw Error("Stain crossed a separate surface");
+      corner.dispose();
       $("bevel").value=0;style();
       if(mesh.material.onBeforeCompile!==boneSurface)throw Error("Bevel off");
       $("bevel").value=.12;style();

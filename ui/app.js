@@ -630,9 +630,10 @@ function polishedBone(shader){
   const field=patinaField(this.userData.polishGeometry);
   Object.assign(shader.uniforms,{stainAmount,stainMap:{value:field.map},
     stainLow:{value:field.low},stainScale:{value:field.scale}});
-  shader.vertexShader="varying vec3 cutNormal;\n"+shader.vertexShader.replace("#include <begin_vertex>",
-    "#include <begin_vertex>\ncutNormal=normal;");
+  shader.vertexShader="attribute float recess; varying float patchContact; varying vec3 cutNormal;\n"+shader.vertexShader.replace("#include <begin_vertex>",
+    "#include <begin_vertex>\ncutNormal=normal;patchContact=recess;");
   shader.fragmentShader=`
+    varying float patchContact;
     varying vec3 cutNormal;
     uniform sampler2D stainMap;
     uniform vec3 stainLow;
@@ -648,7 +649,7 @@ function polishedBone(shader){
     // Reject creases lying behind a parallel face (e.g. raised text).
     vec3 creaseOffset=(255.*creaseData.rgb-128.)/40.;
     float separation=abs(dot(creaseOffset,normalize(cutNormal)));
-    float sheltered=creaseData.a*(1.-smoothstep(.035,.31,separation));
+    float sheltered=patchContact*creaseData.a*(1.-smoothstep(.035,.31,separation));
     float patina=clamp(stainAmount*sheltered*(1.13+.33*marrow+.21*growth),0.,1.);
     float endGrain=abs(dot(normalize(cutNormal),axisBone));
     float cutTone=smoothstep(.15,.95,endGrain+.16*marrow);
@@ -738,7 +739,14 @@ function boneSurface(shader){
 function prepareBevel(g){
   const pos=g.attributes.position.array,norm=g.attributes.normal.array;
   const count=pos.length/3,dist=new Float32Array(pos.length),weights=new Int8Array(pos.length);
-  const creases=[];
+  // Group adjacent smooth triangles, retaining whether each patch actually
+  // touches a concave edge. A convex rim separates the face from its sides.
+  const creases=[],parent=new Uint32Array(count/3),contact=new Uint8Array(count/3);
+  for(let f=0;f<parent.length;f++)parent[f]=f;
+  function root(f){
+    while(parent[f]!==f){parent[f]=parent[parent[f]];f=parent[f];}
+    return f;
+  }
   const keys=new Map(),edges=new Map(),ids=new Uint32Array(count);
   for(let i=0;i<count;i++){
     const j=i*3,key=pos[j]+","+pos[j+1]+","+pos[j+2];
@@ -758,11 +766,19 @@ function prepareBevel(g){
       edges.delete(key);
       na.fromArray(norm,i*3);nb.fromArray(norm,other*3);
       const cosine=na.dot(nb);
-      if(cosine>.99||cosine<-.985)continue;
+      const left=root(i/3),right=root(Math.floor(other/3));
+      if(cosine>.99){
+        if(left!==right){parent[right]=left;contact[left]|=contact[right];}
+        continue;
+      }
+      if(cosine<-.985)continue;
       a.fromArray(pos,u*3);b.fromArray(pos,v*3).sub(a).normalize();
       c.fromArray(pos,other*3).sub(a);
       const direction=Math.sign(-c.dot(na));
-      if(direction<0)creases.push(u,v,Math.round(255*Math.sqrt(Math.min(1,1-cosine))));
+      if(direction<0){
+        contact[left]=contact[right]=1;
+        creases.push(u,v,Math.round(255*Math.sqrt(Math.min(1,1-cosine))));
+      }
       if(cosine>.9063)continue;
       const amount=direction*Math.round(127*Math.min(1,Math.sqrt((1-cosine)/(1+cosine))));
       for(const vertex of [i+k,other]){
@@ -773,6 +789,9 @@ function prepareBevel(g){
       }
     }
   }
+  const recess=new Uint8Array(count);
+  for(let i=0;i<count;i+=3)recess.fill(contact[root(i/3)],i,i+3);
+  g.setAttribute("recess",new T.BufferAttribute(recess,1));
   creaseLines.set(g,new Uint32Array(creases));
   g.setAttribute("edgeMM",new T.BufferAttribute(dist,3));
   g.setAttribute("edgeTilt",new T.BufferAttribute(weights,3,true));
