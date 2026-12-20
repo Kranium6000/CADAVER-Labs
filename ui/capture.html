@@ -38,7 +38,7 @@ let direct;
 el("sources").hidden=embedded;
 if(securePage){
  el("transport").textContent="via direct WebRTC";
- el("sources").hidden=true;
+ el("videos").hidden=el("sources").hidden=true;
  say("Connecting to your PC…");
  (async()=>{
    if(embedded)throw Error("Open Capture directly.");
@@ -48,7 +48,7 @@ if(securePage){
        tag.onerror=()=>fail(Error("Reload Capture."));document.head.append(tag);
      });
    }
-   direct=Direct.phone(location.hash.slice(1),s=>{say(s);el("sources").hidden=!s.startsWith("Connected");});
+   direct=Direct.phone(location.hash.slice(1),s=>{say(s);el("videos").hidden=el("sources").hidden=!s.startsWith("Connected");});
  })().catch(e=>say(e.message));
 }
 function upload(type,body){
