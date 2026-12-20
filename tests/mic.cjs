@@ -18,6 +18,13 @@ const {chromium}=require("playwright-core"),assert=require("node:assert/strict")
   p.on("console",m=>console.log(m.text().slice(0,200)));
   await p.goto("http://127.0.0.1:"+server.address().port+"/");
   await p.evaluate(()=>new MutationObserver(()=>console.log(document.querySelector("#status").textContent)).observe(document.querySelector("#status"),{childList:true}));
+  await p.evaluate(()=>{
+    const d=navigator.mediaDevices,original=d.getUserMedia.bind(d);
+    d.getUserMedia=()=>{d.getUserMedia=original;return Promise.reject(new DOMException("Test","NotAllowedError"));};
+  });
+  await p.click("#videos button");
+  await p.waitForFunction(()=>document.querySelector("#status").textContent.includes("access blocked"));
+  assert(await p.locator("#movie").isEnabled());
   await p.click("#videos button");
   await p.click("#begin");
   await p.waitForTimeout(2400);

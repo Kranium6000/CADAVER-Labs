@@ -83,19 +83,37 @@
   begin.hidden=false;begin.disabled=true;begin.textContent="Start recording";
   el("cancelMic").textContent="Cancel";el("level").value=0;el("elapsed").textContent="0:00";
   el("reviewMic").hidden=true;status.textContent="Allow camera and microphone access.";say("");
+  let step="Audio engine";
   try{
    s.ctx=new AudioContext();
    const resume=s.ctx.resume();resume.catch(()=>{});
+   step="Device access";
    s.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1280},height:{ideal:720}},audio:true});
    if(session!==s)return release(s);
    if(!s.stream.getAudioTracks().length)throw Error("No microphone track");
    live.srcObject=s.stream;
-   await Promise.all([live.play(),resume,s.ctx.audioWorklet.addModule("./mic.js")]);
+   step="Camera preview";
+   try{await live.play();}
+   catch(e){
+    if(session!==s)return;
+    if(e.name!=="NotAllowedError")throw e;
+    status.textContent="Tap Play to start the camera preview.";
+    live.controls=true;
+    await new Promise(resolve=>live.addEventListener("playing",resolve,{once:true}));
+    live.controls=false;
+   }
    if(session!==s)return;
+   step="Audio engine";
+   await resume;
+   step="Microphone meter";
+   await s.ctx.audioWorklet.addModule("./mic.js");
+   if(session!==s)return;
+   step="Video recorder";
    s.rec=new MediaRecorder(s.stream,{videoBitsPerSecond:2400000});
    s.rec.ondataavailable=e=>{if(e.data.size)s.chunks.push(e.data)};
    s.rec.onstop=()=>review(s);
    s.rec.onerror=()=>fail(s,"Camera recording failed.");
+   step="Microphone meter";
    s.node=new AudioWorkletNode(s.ctx,"speech-meter");
    s.source=s.ctx.createMediaStreamSource(s.stream);
    s.source.connect(s.node).connect(s.ctx.destination);
@@ -124,7 +142,12 @@
     if(t>3&&t-s.count/16000>2)return fail(s,"Microphone stream interrupted.");
     if(t>=300)stop(s);
    },250);
-  }catch(e){fail(s,"Camera or microphone unavailable ("+e.name+" · "+e.message+").");}
+  }catch(e){
+   if(step==="Device access"&&e.name==="NotAllowedError"){
+    const browser=/CriOS/.test(navigator.userAgent)?"Chrome":"your browser";
+    fail(s,"Camera or microphone access blocked. Check both permissions for "+browser+" in Settings and for this site. Then tap Record video again.");
+   }else fail(s,step+" failed ("+e.name+").");
+  }
  };
  begin.onclick=()=>{
   const s=session;if(!s)return;
