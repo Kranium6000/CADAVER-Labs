@@ -562,13 +562,78 @@ function boneSurface(shader){
     outgoingLight=min(outgoingLight,vec3(.69))+high/(1.+high*3.23);
     #include <opaque_fragment>`);
 }
+// Exact STL edge adjacency, stored once on each full-resolution preview.
+// The three interpolated altitudes give surface distance to each triangle edge.
+function prepareBevel(g){
+  const pos=g.attributes.position.array,norm=g.attributes.normal.array;
+  const count=pos.length/3,dist=new Float32Array(pos.length),weights=new Int8Array(pos.length);
+  const keys=new Map(),edges=new Map(),ids=new Uint32Array(count);
+  for(let i=0;i<count;i++){
+    const j=i*3,key=pos[j]+","+pos[j+1]+","+pos[j+2];
+    let id=keys.get(key);
+    if(id===undefined){id=keys.size;keys.set(key,id);}
+    ids[i]=id;
+  }
+  keys.clear();
+  const a=new V(),b=new V(),c=new V(),na=new V(),nb=new V();
+  for(let i=0;i<count;i+=3){
+    for(let k=0;k<3;k++){
+      const u=i+(k+1)%3,v=i+(k+2)%3;
+      const lo=Math.min(ids[u],ids[v]),hi=Math.max(ids[u],ids[v]);
+      if(lo===hi)continue;
+      const key=lo*count+hi,other=edges.get(key);
+      if(other===undefined){edges.set(key,i+k);continue;}
+      edges.delete(key);
+      na.fromArray(norm,i*3);nb.fromArray(norm,other*3);
+      const cosine=na.dot(nb);
+      if(cosine>.9063||cosine<-.985)continue;
+      a.fromArray(pos,u*3);b.fromArray(pos,v*3).sub(a).normalize();
+      c.fromArray(pos,other*3).sub(a);
+      const direction=Math.sign(-c.dot(na));
+      const amount=direction*Math.round(127*Math.min(1,Math.sqrt((1-cosine)/(1+cosine))));
+      for(const vertex of [i+k,other]){
+        const col=vertex%3,offset=(vertex-col)*3+col;
+        const height=c.fromArray(pos,3*vertex).sub(a).cross(b).length();
+        dist[3*vertex+col]=height;
+        weights[offset]=weights[offset+3]=weights[offset+6]=amount;
+      }
+    }
+  }
+  g.setAttribute("edgeMM",new T.BufferAttribute(dist,3));
+  g.setAttribute("edgeTilt",new T.BufferAttribute(weights,3,true));
+}
+const bevelWidth={value:.12};
+function bevelShader(shader){
+  shader.uniforms.bevelWidth=bevelWidth;
+  shader.vertexShader="attribute vec3 edgeMM,edgeTilt; varying vec3 facetMM,facetTilt;\n"+shader.vertexShader.replace("#include <begin_vertex>",
+    "#include <begin_vertex>\nfacetMM=edgeMM;facetTilt=edgeTilt;");
+  shader.fragmentShader="uniform float bevelWidth; varying vec3 facetMM,facetTilt;\n"+shader.fragmentShader.replace("#include <normal_fragment_maps>",`
+    #include <normal_fragment_maps>
+    vec3 screenX=dFdx(-vViewPosition),screenY=dFdy(-vViewPosition);
+    vec3 gradX=cross(screenY,normal),gradY=cross(normal,screenX);
+    vec3 dxEdge=dFdx(facetMM),dyEdge=dFdy(facetMM);
+    vec3 pixels=max(abs(dxEdge)+abs(dyEdge),vec3(.00001));
+    vec3 reach=max(vec3(bevelWidth),pixels*.8);
+    vec3 bend=facetTilt*min(vec3(1.),vec3(bevelWidth)/reach);
+    bend*=1.-smoothstep(vec3(0.),reach,facetMM);
+    float determinantEdge=dot(screenX,gradX);
+    vec3 edgeSlope=(dot(dxEdge,bend)*gradX+dot(dyEdge,bend)*gradY)/max(abs(determinantEdge),.0000001);
+    normal=normalize(normal-edgeSlope);
+  `);
+}
+function bevelBone(shader){boneSurface(shader);bevelShader(shader);}
+function bevelPlain(shader){softenShadow(shader);bevelShader(shader);}
 function style() {
   if (!mesh) return;
   let m = mesh.material;
   m.vertexColors = mesh.userData.diff || $("over").checked;
   m.color.set(m.vertexColors ? "white" : $("color").value);
   const bone=$("finish").selectedIndex===3&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked;
-  m.onBeforeCompile=bone?boneSurface:softenShadow;
+  bevelWidth.value=+$("bevel").value;
+  $("bevelValue").textContent=bevelWidth.value.toFixed(2)+" mm";
+  const bevel=bevelWidth.value>0&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked&&!measuring&&!$("axis").selectedIndex&&!mesh.userData.draft;
+  if(bevel&&!mesh.geometry.attributes.edgeMM)prepareBevel(mesh.geometry);
+  m.onBeforeCompile=bone?(bevel?bevelBone:boneSurface):(bevel?bevelPlain:softenShadow);
   grainAmount.value=+$("grain").value/100;
   bonePores.value=+$("poreDepth").value/100;
   boneFibres.value=+$("fibreStrength").value/100;
@@ -1402,6 +1467,7 @@ function display(buff, reset, added = null, draft = false) {
   );
 
   mesh.castShadow = mesh.receiveShadow = true;
+  mesh.userData.draft=draft;
   mesh.userData.diff = added !== null;
   scene.add(mesh);
   grid.position.set(0, 0, box.min.z - 0.08);

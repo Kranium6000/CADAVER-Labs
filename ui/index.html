@@ -649,6 +649,7 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
       <p>Choose the installed .exe once per slicer. After export, Labs opens the last STL. Select the matching printer and check the layers in your slicer.</p>
       <p id="configStatus" role="status"></p></section>
       <section hidden><h3>Appearance</h3><div id="appearance"></div>
+      <label class="setting">Visual bevel <output id="bevelValue">0.12 mm</output><input id="bevel" type="range" min="0" max=".4" step=".01" value=".12"></label>
       <label class="setting">Bone detail<input id="grain" type="range" min="0" max="100" value="65"></label>
       <label class="setting">Pore depth<input id="poreDepth" type="range" min="0" max="100" value="58"></label>
       <label class="setting">Fibre strength<input id="fibreStrength" type="range" min="0" max="100" value="52"></label>

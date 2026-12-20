@@ -98,6 +98,20 @@ const fs=require("fs"), assert=require("node:assert/strict");
       }
       if(pos.some((v,i)=>mesh.geometry.attributes.position.array[i]!==v))throw Error("Appearance changed model");
     });
+    await p.evaluate(()=>{
+      const sample=new T.BoxGeometry(10,10,10).toNonIndexed(),before=sample.attributes.position.array.slice();
+      prepareBevel(sample);
+      const tilt=sample.attributes.edgeTilt.array;
+      for(let j=0;j<tilt.length;j+=9){
+        if(tilt.slice(j,j+3).filter(x=>x===127).length!==2)throw Error("Box edge or coplanar diagonal error");
+      }
+      if(before.some((v,i)=>sample.attributes.position.array[i]!==v))throw Error("Geometry changed");
+      sample.dispose();
+      $("bevel").value=0;style();
+      if(mesh.material.onBeforeCompile!==boneSurface)throw Error("Bevel off");
+      $("bevel").value=.12;style();
+      if(mesh.material.onBeforeCompile!==bevelBone)throw Error("Bevel on");
+    });
     await p.uncheck("#softShadows");await p.check("#softShadows");
     await p.screenshot({path:"Settings.png"});
     await p.click("#prefsClose");
