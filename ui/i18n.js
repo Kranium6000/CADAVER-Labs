@@ -80,6 +80,9 @@ Enter a build size from 1 to 10000 mm. Reset to 250 mm.|Ange ett mått från 1 t
 Appearance|Utseende
 Bone|Ben
 Bone detail|Benstruktur
+Pore depth|Pordjup
+Fibre strength|Fiberstyrka
+Light scattering|Ljusspridning
 Soft shadows|Mjuka skuggor
 Surface detail and lighting only affect the preview.|Ytstruktur och belysning påverkar bara förhandsvisningen.
 Reset appearance|Återställ utseendet

@@ -486,14 +486,38 @@ $("measure").onclick = () => {
 };
 // Model-space grain stays attached while orbiting. Derivative filtering
 // fades detail below pixel size. Nothing here changes the exported triangles.
-const grainAmount={value:.65};
+const grainAmount={value:.65},bonePores={value:.58},boneFibres={value:.52},boneScatter={value:.55};
+// Add a directional lobe and a warm, wrapped diffusion approximation to
+// each shadowed light. Keep the existing standard material for the base.
+const boneLighting=T.ShaderChunk.lights_fragment_begin.replace(
+  /(getDirectionalLightInfo[^]*?RE_Direct\([^;]+;)/,
+  `$1
+  {
+    vec3 bl=directLight.direction;
+    float ndl=dot(geometryNormal,bl);
+    vec3 halfSum=bl+geometryViewDir;
+    vec3 bh=halfSum*inversesqrt(max(dot(halfSum,halfSum),.00001));
+    float nh=max(.01,dot(geometryNormal,bh));
+    vec2 lobes=vec2(dot(fibreT,bh),dot(fibreB,bh))/(nh*vec2(.19,.48));
+    float sheen=exp(-dot(lobes,lobes))*max(ndl,0.);
+    reflectedLight.directSpecular+=directLight.color*sheen*boneFibres*grainAmount*.085;
+    // Redistribute some front illumination toward grazing angles. The
+    // transmission term responds to light behind the viewer-facing surface.
+    float wrap=max((ndl+.48)/1.48,0.);
+    float through=pow(max(0.,dot(-bl,geometryViewDir)),4.)*max(-ndl,0.);
+    vec3 warm=vec3(1.,.61,.36);
+    vec3 diffusion=warm*(wrap-max(ndl,0.)+.58*through);
+    reflectedLight.directDiffuse+=directLight.color*material.diffuseColor*
+       diffusion*(.22*boneScatter)*(1.-.30*pitDepth);
+  }`);
+
 function boneSurface(shader){
   softenShadow(shader);
-  shader.uniforms.grainAmount=grainAmount;
+  Object.assign(shader.uniforms,{grainAmount,bonePores,boneFibres,boneScatter});
   shader.vertexShader="varying vec3 boneP;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\n boneP=position;");
   shader.fragmentShader=`
     varying vec3 boneP;
-    uniform float grainAmount;
+    uniform float grainAmount,bonePores,boneFibres,boneScatter;
     float boneHash(vec3 p){
       p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);
     }
@@ -507,21 +531,33 @@ function boneSurface(shader){
     #include <color_fragment>
     float footprint=length(fwidth(boneP));
     float vein=boneNoise(boneP*vec3(.38,.4,.105));
-    float fibre=(boneNoise(boneP*vec3(3.1,3.1,.64)+vein)-.5)*(1.-smoothstep(.1,.65,footprint));
+    vec3 axisBone=normalize(vec3(.39+.28*(vein-.5),.23,1.));
+    vec3 crossBone=normalize(cross(axisBone,vec3(0.,1.,0.)));
+    vec3 fibresP=vec3(dot(boneP,crossBone),dot(boneP,cross(axisBone,crossBone)),dot(boneP,axisBone));
+    float fibre=(boneNoise(fibresP*vec3(3.8,3.8,.47)+vein)-.5)*(1.-smoothstep(.08,.55,footprint));
+    float striae=(boneNoise(fibresP*vec3(11.,11.,1.4)+fibre)-.5)*(1.-smoothstep(.025,.16,footprint));
     vec3 grainP=mat3(.8,.6,0.,-.48,.64,.6,.36,-.48,.8)*boneP;
     float pores=.65*boneNoise(grainP*7.1+fibre)+.35*boneNoise(grainP.yzx*12.7);
     float pits=smoothstep(.61,.91,pores)*(1.-smoothstep(.045,.25,footprint));
-    float relief=grainAmount*(fibre*.105-pits*.19);
-    diffuseColor.rgb*=1.+grainAmount*(vein-.5)*vec3(.09,.14,.21)+relief;
+    float pitDepth=grainAmount*bonePores*pits;
+    float bundles=grainAmount*boneFibres*(fibre+.36*striae);
+    float relief=bundles*.215-pitDepth*.48;
+    diffuseColor.rgb*=1.+grainAmount*(vein-.5)*vec3(.13,.21,.29)+bundles*.14-pitDepth*.39;
+  `).replace("#include <roughnessmap_fragment>",`
+    #include <roughnessmap_fragment>
+    roughnessFactor=clamp(roughnessFactor+.30*pitDepth+.33*bundles+.26*grainAmount*(vein-.5),.32,.96);
   `).replace("#include <normal_fragment_maps>",`
     #include <normal_fragment_maps>
     vec3 gx=dFdx(-vViewPosition),gy=dFdy(-vViewPosition);
     vec3 rx=cross(gy,normal),ry=cross(normal,gx);
     float detBone=dot(gx,rx);
     vec3 slope=(dFdx(relief)*rx+dFdy(relief)*ry)*sign(detBone)/max(abs(detBone),.0000001);
-    normal=normalize(normal-.044*slope);
-  `).replace("#include <opaque_fragment>",`
-    outgoingLight+=diffuseColor.rgb*vec3(.14,.08,.04)*pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
+    normal=normalize(normal-.049*slope);
+    vec3 strandDir=mat3(viewMatrix)*axisBone;
+    if(abs(dot(normal,strandDir))>.98)strandDir=mat3(viewMatrix)*crossBone;
+    vec3 fibreB=normalize(cross(normal,strandDir));
+    vec3 fibreT=cross(fibreB,normal);
+  `).replace("#include <lights_fragment_begin>",boneLighting).replace("#include <opaque_fragment>",`
     vec3 high=max(outgoingLight-vec3(.69),vec3(0.));
     outgoingLight=min(outgoingLight,vec3(.69))+high/(1.+high*3.23);
     #include <opaque_fragment>`);
@@ -534,6 +570,9 @@ function style() {
   const bone=$("finish").selectedIndex===3&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked;
   m.onBeforeCompile=bone?boneSurface:softenShadow;
   grainAmount.value=+$("grain").value/100;
+  bonePores.value=+$("poreDepth").value/100;
+  boneFibres.value=+$("fibreStrength").value/100;
+  boneScatter.value=+$("scattering").value/100;
   m.dithering=true;
   m.roughness = [0.83,0.38,0.3,.68][$("finish").selectedIndex];
   m.metalness = $("finish").selectedIndex === 2 ? 0.53 : 0;

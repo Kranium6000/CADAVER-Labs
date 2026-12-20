@@ -15,7 +15,7 @@ const machines={
 };
 const slicers={any:"Anycubic Slicer Next",orca:"OrcaSlicer",bambu:"Bambu Studio",prusa:"PrusaSlicer",cura:"UltiMaker Cura",custom:"Other slicer"};
 const coords=["bedX","bedY","bedZ"];
-const prefIds=["defaultPrinter","defaultSlicer","color","light","finish","grid","grain","softShadows",...coords];
+const prefIds=["defaultPrinter","defaultSlicer","color","light","finish","grid","grain","poreDepth","fibreStrength","scattering","softShadows",...coords];
 let tourSeen=false,printBounds=null;
 for(const id of ["defaultPrinter","printer"])for(const [k,[name]] of Object.entries(machines))option($(id),name,k);
 for(const id of ["defaultSlicer","sliceApp"])for(const [k,name] of Object.entries(slicers))option($(id),name,k);
@@ -46,7 +46,7 @@ function applyView(){
  key.shadow.radius=soft?1.65:1;
  key.castShadow=soft;
  floor.visible=soft&&$("grid").checked;
- $("grain").disabled=$("finish").selectedIndex!==3;
+ for(const id of ["grain","poreDepth","fibreStrength","scattering"])$(id).disabled=$("finish").selectedIndex!==3;
  if(mesh)style();
 }
 function volume(){
@@ -97,7 +97,7 @@ $("settings").addEventListener("change",e=>{
 });
 $("resetView").onclick=()=>{
  $("light").value=2.1;$("color").value="#ebd9c2";$("grid").checked=$("softShadows").checked=true;
- $("finish").selectedIndex=3;$("grain").value=65;applyView();storeEffects();
+ $("finish").selectedIndex=3;$("grain").value=65;$("poreDepth").value=58;$("fibreStrength").value=52;$("scattering").value=55;applyView();storeEffects();
 };
 let selectionEpoch=0;
 async function readSlicer(change){

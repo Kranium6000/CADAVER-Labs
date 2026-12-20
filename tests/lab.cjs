@@ -87,7 +87,17 @@ const fs=require("fs"), assert=require("node:assert/strict");
     }
     await p.locator("#prefNav button").nth(2).click();
     assert.equal(await p.inputValue("#finish"),"Bone");
-    assert(await p.evaluate(()=>shadowKernel.includes("sumWeight")));
+    assert(await p.evaluate(()=>shadowKernel.includes("sumWeight")&&boneLighting.includes("directSpecular")));
+    await p.evaluate(()=>{
+      const pos=mesh.geometry.attributes.position.array.slice();
+      for(const id of ["scattering","fibreStrength","poreDepth"]){
+        const el=$(id),initial=el.value;
+        el.value="0";el.dispatchEvent(new Event("input",{bubbles:true}));
+        if(preferences()[id]!=="0")throw Error("Missing material preference");
+        el.value=initial;el.dispatchEvent(new Event("input",{bubbles:true}));
+      }
+      if(pos.some((v,i)=>mesh.geometry.attributes.position.array[i]!==v))throw Error("Appearance changed model");
+    });
     await p.uncheck("#softShadows");await p.check("#softShadows");
     await p.screenshot({path:"Settings.png"});
     await p.click("#prefsClose");
