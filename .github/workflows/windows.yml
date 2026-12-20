@@ -59,6 +59,9 @@ jobs:
         with:
           name: Layouts
           path: |
+            Brief.png
+            References.png
+            Final.png
             Split.png
             Compact.png
             Capture.png

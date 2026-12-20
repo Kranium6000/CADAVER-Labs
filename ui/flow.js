@@ -6,6 +6,70 @@ const phaseButtons=["Brief","References","Design","Final Form"].map((name,i)=>{
  b.onclick=()=>i===1&&stageIndex===0?$("continueBrief").click():setStage(i);
  return b;
 });
+function stepState(){
+ const locked=reviewing||pendingTurn;
+ phaseButtons.forEach((b,j)=>{
+   const unavailable=(welcome||project.code===blankSource)&&j>=2;
+   b.disabled=locked||unavailable;
+   b.title=unavailable?"Generate your first draft in References to unlock this step.":"";
+   b.classList.toggle("done",j<stageIndex&&(!j?!!$("briefInput").value.trim():j===1?!!flow.questions:true));
+   b.setAttribute("aria-current",j===stageIndex?"step":"false");
+   b.firstChild.textContent=b.classList.contains("done")?"✓":"0"+(j+1);
+ });
+ $("analyze").disabled=$("generate").disabled=locked;
+ $("approve").disabled=locked;
+ $("analyze").textContent=reviewing?"Reviewing…":flow.questions?"Analyze again":"Analyze references →";
+ $("generate").textContent=pendingTurn?"Creating model…":project.code===blankSource?"Generate first draft →":"Revise design →";
+ $("chatToggle").textContent=document.body.classList.contains("focus")?"Show panel":"Hide panel";
+}
+function briefState(){
+ $("briefProject").textContent=welcome?"New project":project.name;
+ $("briefHint").classList.remove("warn");
+ $("briefHint").textContent=welcome?"Next, choose a filename for your new SCAD project. You can reopen it later with Open SCAD.":"Your brief and notes are stored locally for this file.";
+ $("continueBrief").textContent=welcome?"Save & continue →":"Continue to References →";
+ $("openExisting").hidden=!welcome;
+}
+function referenceState(){
+ const count=$("photos").querySelectorAll('input[type="checkbox"]').length;
+ const videos=$("photos").querySelectorAll("button").length;
+ const selected=attached.size;
+ $("refCount").textContent=[
+   count?selected+" of "+count+" photos included. Check up to 6. Click an image to edit.":"",
+   videos?"Open Review video and add the instructions to Notes. Videos are not included automatically.":"",
+   !count&&!videos?"Optional. Scan a QR code to add references, or continue with just your brief.":""
+ ].filter(Boolean).join(" ");
+ $("analysisHint").textContent=flow.questions?
+   "Check the summary and answer each question. You can type a value or choose an option.":
+   "Analyze sends your brief, notes and "+selected+" selected photo"+(selected===1?"":"s")+" to Codex. You’ll review the questions before a model is created.";
+ $("reviewTitle").textContent=flow.questions?"Checklist":"Ready for questions?";
+ $("reviewStep").textContent=flow.questions?"03 · Confirm details":"02 · Review";
+ $("analyze").classList.toggle("primary",!flow.questions);
+}
+function answersState(){
+ const qs=flow.questions;
+ const left=qs?.filter(q=>!q.answer?.trim()).length;
+ $("questionCount").textContent=!qs?"":left?left+" of "+qs.length+" still to answer":"Ready to generate · No open questions";
+ $("checkSummary").textContent=[flow.note||"No review yet.",...(qs||[]).map(q=>q.label+" · "+(q.answer||"Open"))].join("\n");
+}
+function printState(){
+ const exported=!$("slicer").hidden;
+ const count=parts.length?parts.filter(p=>p.checked).length:1;
+ $("printStep").textContent=exported?"03 · Slice & print":"02 · Export";
+ $("printNext").textContent=exported?
+   "Saved. Open the last exported STL in your slicer, check the layer preview and start the print there.":
+   count===0?"Select at least one part above.":count===1?"Choose where to save your STL. You can open it in the slicer after export.":"Choose a filename for each part. The slicer shortcut opens only the last exported STL.";
+ if(busy||!previousFull)$("printNext").textContent=busy?"Updating print checks…":"No printable preview. Check the selected parts or return to Design.";
+ $("savePrint").disabled=!count||busy||!previousFull;
+ $("savePrint").classList.toggle("primary",!exported);
+ $("savePrint").textContent=exported?"Export again":count>1?"Export "+count+" STL files":"Save STL…";
+}
+$("editBrief").onclick=()=>setStage(0);
+$("openExisting").onclick=()=>$("open").click();
+$("printParts").addEventListener("change",printState);
+new MutationObserver(printState).observe($("slicer"),{attributes:true,attributeFilter:["hidden"]});
+new MutationObserver(referenceState).observe($("photos"),{childList:true,subtree:true});
+new MutationObserver(()=>{if(project)stepState()}).observe($("submitTurn"),{attributes:true,attributeFilter:["disabled"]});
+
 function persistFlow(){
  clearTimeout(flowSaveTimer);
  if(welcome||!project)return writes;
@@ -18,29 +82,36 @@ function later(){clearTimeout(flowSaveTimer);flowSaveTimer=setTimeout(persistFlo
 function reviewData(){return {brief:$("briefInput").value.trim(),notes:$("refNotes").value.trim(),photos:[...attached]};}
 function contextData(){return {...reviewData(),summary:flow.note,answers:flow.questions?.map(q=>({question:q.label,answer:q.answer}))};}
 function dirtyReview(){
- if(flow.questions){delete flow.questions;delete flow.note;renderQuestions();}
+ if(flow.questions){
+   flow.previous=flow.questions.filter(q=>q.answer?.trim());
+   delete flow.questions;delete flow.note;renderQuestions();
+   $("reviewStatus").textContent="References changed. Analyze again to refresh the checklist. Matching answers will be restored.";
+ }
+ referenceState();
  later();
 }
 for(const id of ["briefInput","refNotes"])$(id).oninput=dirtyReview;
 $("photos").addEventListener("change",dirtyReview);
 $("material").onchange=$("layer").onchange=later;
 function renderQuestions(){
- const root=$("questions");root.replaceChildren();
+ const root=$("questions");root.replaceChildren();referenceState();answersState();stepState();
  $("generate").hidden=!flow.questions;
  $("analyze").textContent=flow.questions?"Analyze again":"Analyze references →";
  $("generate").textContent=project.code===blankSource?"Generate first draft →":"Revise design →";
- $("checkSummary").textContent=flow.note||"No review yet.";
+
  if(!flow.questions)return;
  add(root,"p",flow.note);
  for(const q of flow.questions){
-   $("checkSummary").textContent+="\n"+q.label+" · "+(q.answer||"Open");
+
    const row=add(root,"fieldset");add(row,"legend",q.label);
    const answer=document.createElement("input");answer.value=q.answer||"";answer.placeholder="Your answer";
-   answer.maxLength=500;answer.oninput=()=>{q.answer=answer.value;later();};
+   answer.maxLength=500;answer.setAttribute("aria-label",q.label);
+   const highlight=()=>row.querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed",b.textContent===answer.value?"true":"false"));
+   answer.oninput=()=>{q.answer=answer.value;$("reviewStatus").textContent="";highlight();answersState();later();};
    for(const choice of [...q.options,"Let AI decide"]){
      add(row,"button",choice).onclick=()=>{answer.value=choice;answer.oninput();answer.focus();};
    }
-   row.append(answer);
+   row.append(answer);highlight();
  }
  add(root,"p","Generate shares your answers, references, current code and parameters with Codex.");
 }
@@ -48,6 +119,7 @@ function setStage(i){
  if(pendingTurn||reviewing)return;
  if(welcome&&i>0)return msg("Start a project or open a SCAD file.");
  if(i>=2&&project.code===blankSource)return msg("Generate a first draft in References.");
+ if(i===3&&!previousFull&&!busy&&!difference)return msg("Render a valid model first. Check Code or return to an earlier version.");
  if(i===3&&(difference||busy||$("code").value!==project.code.replace(/\r\n?/g,"\n")))return msg("Finish preview and apply code changes before Final Form.");
  stageIndex=i;
  phaseButtons.forEach((b,j)=>b.classList.toggle("active",i===j));
@@ -66,7 +138,9 @@ function setStage(i){
    $("params").before($("parts"));$("dims").before($("slicer"));
  }
  if(i!==2){$("tools").hidden=$("source").hidden=true;pickMode=false;pointButtons();}
- renderQuestions();
+ renderQuestions();briefState();printState();
+ $("refTitle").textContent="References · "+project.name;
+ $("guide").textContent="Adjust dimensions in Parameters or mark a point and describe a change. Continue to Final Form when ready.";
  requestAnimationFrame(draw);
 }
 new MutationObserver(()=>{$("printStats").textContent=$("analysis").textContent;}).observe($("analysis"),{childList:true});
@@ -77,7 +151,7 @@ async function openFlow(route){
  $("refNotes").value=flow.notes||"";$("reviewStatus").textContent="";
  $("material").value=flow.material||"PLA";$("layer").value=flow.layer||"0.20 mm";
  $("slicer").hidden=true;
- for(const id of flow.photos||[]){attached.add(id);if($(id))$(id).checked=true;}
+ for(const id of flow.photos||[]){attached.add(id);if($(id)){$(id).checked=true;$(id).parentElement.classList.add("included");}}
  if(project.code===blankSource&&labRows.length)activate(labRows.length);
  setStage(welcome?0:project.code===blankSource?(flow.brief?1:0):2);
 }
@@ -85,10 +159,13 @@ $("sample").onclick=()=>{welcome=false;$("briefInput").value=flow.brief||"";setS
 $("newProject").onclick=()=>fileAction(()=>load("new"));
 $("continueBrief").onclick=async()=>{
  const brief=$("briefInput").value.trim();
- if(!brief)return $("briefInput").focus();
+ if(!brief && (welcome||project.code===blankSource)){
+   $("briefHint").textContent="Describe the part in one sentence to continue.";
+   $("briefHint").classList.add("warn");return $("briefInput").focus();
+ }
  if(welcome){
    await fileAction(()=>load("new"));
-   if(welcome)return;
+   if(welcome){$("briefHint").textContent="Choose a new .scad filename to continue. Your description is still here.";return;}
    $("briefInput").value=brief;
  }
  await persistFlow();setStage(1);
@@ -102,22 +179,24 @@ $("analyze").onclick=async()=>{
  if(reviewing||pendingTurn)return;
  const data=reviewData();
  if(!data.brief&&!data.notes&&!data.photos.length)return $("reviewStatus").textContent="Add a brief, notes or a checked photo first.";
- reviewing=true;$("open").disabled=$("newProject").disabled=true;
+ reviewing=true;stepState();$("open").disabled=$("newProject").disabled=true;
  $("reviewStatus").textContent="Reviewing references…";
  try{
    const result=await api("lab-analyze",data);
    if(JSON.stringify(data)!==JSON.stringify(reviewData()))throw Error("References changed. Analyze again.");
-   flow.note=result.note;flow.questions=result.questions;
-   renderQuestions();await persistFlow();$("reviewStatus").textContent="";
+   const old=flow.questions||flow.previous||[];
+   for(const q of result.questions)q.answer=old.find(x=>x.label===q.label)?.answer||"";
+   flow.note=result.note;flow.questions=result.questions;delete flow.previous;
+   renderQuestions();await persistFlow();$("reviewStatus").textContent="";$("reviewTitle").scrollIntoView({block:"nearest"});
  }catch(e){$("reviewStatus").textContent=e.message;}
- finally{reviewing=false;$("open").disabled=$("newProject").disabled=false;}
+ finally{reviewing=false;stepState();$("open").disabled=$("newProject").disabled=false;}
 };
 $("generate").onclick=async()=>{
  if(project.code!==blankSource&&$("code").value!==project.code.replace(/\r\n?/g,"\n"))return $("reviewStatus").textContent="Apply your code changes in Design first.";
  if(reviewing||pendingTurn||busy)return msg("Wait for the current operation.");
  const missing=flow.questions.findIndex(q=>!q.answer?.trim());
- if(missing>=0){$("questions").querySelectorAll("input")[missing].focus();return;}
- await persistFlow();
+ if(missing>=0){$("reviewStatus").textContent="Answer the highlighted question or choose Let AI decide.";$("questions").querySelectorAll("input")[missing].focus();return;}
+ persistFlow();
  $("reviewStatus").textContent="Generating model…";
  const n=labRows.length;
  await requestRevision(false,true);
@@ -127,7 +206,7 @@ $("generate").onclick=async()=>{
 };
 $("layout").onclick=()=>document.body.classList.add("params");
 $("backChat").onclick=()=>document.body.classList.remove("params");
-$("hidePanel").onclick=$("chatToggle").onclick=()=>document.body.classList.toggle("focus");
+$("hidePanel").onclick=$("chatToggle").onclick=()=>{document.body.classList.toggle("focus");stepState();};
 window.addEventListener("keydown",e=>{
  if(e.key==="Tab"&&!e.shiftKey&&!e.ctrlKey&&!e.altKey&&stageIndex===2&&!document.querySelector("dialog[open]")&&
  (e.target===document.body||e.target===canvas||e.target===$("chatToggle"))){

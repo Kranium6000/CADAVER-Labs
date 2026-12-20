@@ -401,6 +401,67 @@ body.intake :is(#view,#chat,aside,#resizePanel,#edit,#tool,#export,#chatToggle,#
 #checkSummary{max-height:140px;overflow:auto}
 header{overflow-x:auto}header>*{flex-shrink:0}
 @media(max-width:850px){#workflow .columns{grid-template-columns:1fr}#steps{gap:2px}}
+/* Guided project workflow */
+body{grid-template-rows:68px 58px minmax(0,1fr) 36px}
+header{gap:7px;padding-right:14px}
+header button{padding:8px 10px}
+#steps{gap:0;justify-content:center;background:#19191a}
+#steps button{min-width:16%;padding:0 20px;display:flex;align-items:center;justify-content:center;gap:10px;font-size:15px}
+#steps b{margin:0;border:1px solid #564c48;border-radius:50%;display:grid;place-items:center;width:25px;height:25px;color:#c5bdb4}
+#steps .active b{background:#bd332b;color:#fff;border-color:#ef574e}
+#steps button.done b{color:#abd2b5;border-color:#54745b}
+#steps button:disabled{opacity:.55;cursor:default}
+button:focus-visible,summary:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid #ff7666;outline-offset:3px}
+#workflow{padding:4vh 5vw 6vh}#workflow section{max-width:1070px}
+#workflow #start{margin:clamp(10px,6vh,85px) auto;max-width:680px}
+#workflow h1{margin:8px 0;font-weight:600;letter-spacing:-.7px}
+#workflow h2{margin:0;font-size:19px}
+#workflow p,#finishPanel p{margin:10px 0 15px}
+#workflow textarea{margin:6px 0 12px}
+#workflow .columns{grid-template-columns:minmax(0,1.14fr) minmax(0,1fr);align-items:start}
+#workflow .card{padding:22px;min-width:0}
+#workflow .primary,#finishPanel .primary,#approve,#videoReview .primary{padding:11px 16px;background:#bc3027;border:1px solid #e24c42;color:white;font-weight:600}
+#workflow .primary:hover,#finishPanel .primary:hover,#approve:hover{background:#d03a30}
+#workflow button{white-space:normal}
+#approve{margin-left:auto}
+#export{margin-left:0;padding:7px 10px;border:1px solid #454448;background:#262628;color:#fff0d6}
+body.final :is(#export,#edit,#tool),body.intake #newProject{display:none}
+body.intake #updates,body.final #updates{margin-left:auto}
+.kicker{color:#ff776a;letter-spacing:1.6px;font:600 12px monospace;text-transform:uppercase;display:block;margin-bottom:8px}
+#briefHint,#refCount,#questionCount,#printNext,#guide{line-height:1.5;color:#d4c8b9;font-size:14px}
+#briefError,#reviewStatus:not(:empty),#briefHint.warn{color:#ffab96}
+#workflow #description{max-height:80px;overflow:auto;overflow-wrap:anywhere}
+#accountSlot{margin-top:14px}#accountSlot button{font-size:13px;margin-right:8px}
+#accountSlot #connection{margin-top:4px}
+#accountBar .labTop{display:flex;flex-wrap:wrap}
+#workflow .card .primary,#finishPanel button{width:100%;white-space:normal}
+#questions fieldset{min-width:0}#questions legend{font-weight:600;overflow-wrap:anywhere}
+#questions [aria-pressed=true],#photos .included{border-color:#ff7263;background:#392623}
+#photos>div{border:1px solid #434346;padding:5px;border-radius:8px}
+#workflow #photos:empty{margin:0}
+#workflow #photos img{width:94px!important;height:76px!important}
+#questionCount{color:#ff998b;font-weight:600}
+#reviewStatus{position:sticky;bottom:0;background:#1b1b1d}
+#reviewStatus:not(:empty){padding:10px;border:1px solid #61413b;border-radius:6px}
+#workflow button:disabled,#finishPanel button:disabled{cursor:default}
+#guide{font-size:13px;margin:0}#chat{gap:8px}#chat h2{margin:0}
+#panelTabs,#paramNav{display:flex;gap:8px}#panelTabs .selected,#paramNav .selected{color:#ffb6a8;border-color:#ff6459}
+#hidePanel{margin-left:auto}
+#chat #messages{min-height:135px}
+#chat #submitTurn{margin-left:auto}
+#chat #login{white-space:normal}
+#chat #composer textarea{height:64px}
+#chat #messages:empty{display:none}
+#finishPanel{padding:20px;line-height:1.5}#finishPanel h3{margin:18px 0 6px}
+#finishPanel #printNext{overflow-wrap:anywhere}
+#finishPanel #slicer{background:#bc3027;border-color:#e24c42;color:white}
+#videoReview h3{margin:14px 0 6px}
+#videoReview #speechStatus{color:#ffb9a2}
+#videoReview button{white-space:normal}
+#videoReview textarea{min-height:85px}
+#videoReview #videoStill{height:19vh!important}
+@media(max-width:1100px){header .wordmark{width:112px}header button{font-size:12px;padding:7px}header button svg{display:none}#steps button{padding:0 12px}}
+@media(max-width:850px){#workflow .columns{grid-template-columns:1fr}#steps button{font-size:13px;padding:0 6px}}
 </style>
   <body class="compact">
   <header>
@@ -416,12 +477,12 @@ header{overflow-x:auto}header>*{flex-shrink:0}
       <path d="M119 0H138V6H126V10H137V16H126V20H138V26H119Z"/>
       <path d="M142 0H159L163 4V14L159 17L166 26H157L151 18H149V26H142ZM149 6V12H156V6Z"/>
     </svg
-    ><span style="font:600 11px monospace;letter-spacing:1.6px;color:#ff7566;margin-right:6px">LABS</span><button id="newProject">New</button><button id="open" data-icon="M2 18V5h7l3 3h10v10z M2 11h20">Open</button
+    ><span style="font:600 11px monospace;letter-spacing:1.6px;color:#ff7566;margin-right:6px">LABS</span><button id="newProject">New</button><button id="open" data-icon="M2 18V5h7l3 3h10v10z M2 11h20">Open SCAD</button
     ><button id="tool" data-icon="M3 6h18M3 12h18M3 18h18M8 3v6M16 9v6M9 15v6">
       Tools</button
     ><button id="edit" data-icon="M7 6l-6 6 6 6M17 6l6 6-6 6M14 3l-4 18">
       Code</button
-    ><button id="chatToggle">Panel</button><button id="approve">Approve design →</button><button id="updates" hidden>Updates</button
+    ><button id="chatToggle">Hide panel</button><button id="approve">Final Form →</button><button id="updates" hidden>Updates</button
     ><button id="export" data-icon="M12 2v13m-5-5 5 5 5-5M3 15v6h18v-6">
       Export STL
     </button>
@@ -441,36 +502,43 @@ header{overflow-x:auto}header>*{flex-shrink:0}
 <div id="resizePanel"></div>
 <div id="workflow" hidden>
 <section id="start">
+<span class="kicker" id="briefProject"></span>
 <h1>What are we making?</h1>
-<p>Describe the part and what it needs to do. Add measurements next.</p>
-<textarea id="briefInput" rows="5" maxlength="3000" placeholder="I need a replacement handle for a wardrobe key…"></textarea>
-<div class="flowRow"><button id="sample">Explore sample</button><button id="continueBrief" class="primary">Add references →</button></div>
+<p>Describe the part, what it attaches to and what it should do. You can add photos and exact dimensions next.</p>
+<textarea id="briefInput" aria-label="Project brief" rows="4" maxlength="3000" placeholder="I need a new handle for a wardrobe key. Keep the metal shaft and clamp it between two printed halves."></textarea>
+<div id="briefHint" role="status"></div>
+<div class="flowRow" style="margin-top:18px"><button id="openExisting">Open an existing SCAD</button><button id="sample">Explore sample</button><button id="continueBrief" class="primary">Continue →</button></div>
 </section>
 <section id="refs" hidden>
-<h1>References</h1><p id="description"></p>
-<div class="columns"><div>
-<div class="flowRow"><h2>Photos &amp; video</h2><button id="captureNow">Capture ↗</button></div>
+<div class="flowRow"><h1 id="refTitle">References</h1><button id="editBrief">Edit brief</button></div><p id="description"></p>
+<div class="columns"><div class="card">
+<span class="kicker">01 · Collect</span>
+<div class="flowRow"><h2>Photos &amp; video</h2><button id="captureNow">Capture with phone ↗</button></div>
 <div id="photoSlot"></div>
-<p>Check photos to include them. Open a video to review its transcript and add its instructions to Notes.</p>
-<label>Notes<textarea id="refNotes" rows="5" maxlength="12000" placeholder="Measurements, material and constraints…"></textarea></label>
+<p id="refCount" role="status"></p>
+<label>Notes &amp; measurements<textarea id="refNotes" rows="4" maxlength="12000" placeholder="Add known measurements, tolerances or assembly requirements."></textarea></label>
 <div id="accountSlot"></div>
 </div><div class="card">
-<h2>Checklist</h2>
-<p id="analysisHint">Collect your references first. Analyze sends the brief, notes and checked photos to Codex for review.</p>
+<span class="kicker" id="reviewStep">02 · Review</span><h2 id="reviewTitle">Ready for questions?</h2>
+<p id="analysisHint"></p>
 <button id="analyze" class="primary">Analyze references →</button>
-<div id="questions"></div><button hidden id="generate" class="primary">Generate first draft →</button>
+<p id="questionCount" aria-live="polite"></p><div id="questions"></div>
+<button hidden id="generate" class="primary">Generate first draft →</button>
 <p id="reviewStatus" role="status"></p>
 </div></div></section></div>
-<section id="finishPanel" hidden><h2>Final Form</h2><p>Anycubic Kobra S1</p><div id="printStats" class="reviewText"></div>
-<div id="printParts"></div>
-<h3>Print notes</h3><label>Material<select id="material"><option>PLA</option><option>PETG</option><option>ASA</option><option>TPU</option></select></label>
+<section id="finishPanel" hidden><span class="kicker">01 · Check the model</span><h2>Anycubic Kobra S1</h2>
+<div id="printStats" class="reviewText"></div><div id="printParts"></div>
+<details style="margin:18px 0"><summary>Print notes</summary>
+<label>Material<select id="material"><option>PLA</option><option>PETG</option><option>ASA</option><option>TPU</option></select></label>
 <label>Layer height<select id="layer"><option>0.20 mm</option><option>0.16 mm</option><option>0.12 mm</option><option>0.28 mm</option></select></label>
-<p>Apply these notes in your slicer. STL files contain geometry only.</p>
-<button class="primary" id="savePrint">Export STL</button><div id="launchSlot"></div><p>Open the last exported STL to slice and print.</p><button id="returnDesign">← Back to Design</button></section>
+<p>Local reminders only. Set both values in the slicer.</p></details>
+<span class="kicker" id="printStep">02 · Export</span><p id="printNext" role="status"></p>
+<button class="primary" id="savePrint">Export STL</button><div id="launchSlot"></div>
+<button id="returnDesign">← Back to Design</button></section>
 <section id="chat">
   <div id="panelTabs"><button class="selected" id="chatTab">Chat</button><button id="layout">Parameters</button><button id="hidePanel" title="Hide panel · Tab">»</button></div>
-  <h2 id="projectName">Project</h2>
-  <div id="accountHome"><div id="accountBar"><div class="labTop"><button id="login">Sign in with ChatGPT</button><button id="verify">Check</button></div>
+  <h2 id="projectName">Project</h2><p id="guide"></p>
+  <div id="accountHome"><div id="accountBar"><div class="labTop"><button id="login">Sign in with ChatGPT</button><button id="verify">Check sign-in</button></div>
   <div id="connection">Local project</div></div></div>
   <details id="historyBox"><summary>Version History</summary><div id="revisions"></div></details><details><summary>Checklist</summary><div id="checkSummary" class="reviewText"></div><button id="reviewAgain">Review references</button></details>
   <div id="messages"></div>
@@ -478,9 +546,9 @@ header{overflow-x:auto}header>*{flex-shrink:0}
   <div id="photos" style="display:flex;gap:8px;overflow:auto;flex:none"></div>
   <div id="composer">
     <div id="pointList"></div><button id="pickPoint">＋ Pick a point</button>
-    <textarea id="promptText" placeholder="What should change?" maxlength="5000"></textarea>
+    <textarea id="promptText" placeholder="Describe a change, e.g. move point 1 inwards by 2 mm." maxlength="5000"></textarea>
     <small>Send shares the message, brief, notes, checklist, SCAD, parameters, marked points and checked photos with Codex.</small>
-    <div class="labTop"><button id="demoRun">Try offline</button><button id="submitTurn">Send ↗</button></div>
+    <div class="labTop"><button id="demoRun">Try offline</button><button id="submitTurn">Send to Codex ↗</button></div>
   </div>
 </section>
 
@@ -559,9 +627,9 @@ header{overflow-x:auto}header>*{flex-shrink:0}
         · Zoom
       </div>
     </div>
-    <aside><button id="backChat">← Chat</button>
-      <h2>Parameters</h2>
-      <small style="display:block;margin:-6px 0 12px;color:#b8aca3">Shift + drag for fine adjustment</small>
+    <aside><div id="paramNav"><button id="backChat">Chat</button><button class="selected" disabled>Parameters</button></div>
+      <h2 style="margin-top:18px">Parameters</h2>
+      <small style="display:block;margin:-6px 0 12px;color:#b8aca3">Drag to preview. Release to render. Shift for fine adjustment.</small>
       <button id="reload" hidden>File changed · Reload</button>
       <div class="row" id="history">
         <button id="undo" disabled title="Undo · Ctrl Z">Undo</button>
@@ -595,22 +663,22 @@ header{overflow-x:auto}header>*{flex-shrink:0}
 #videoFrames [aria-pressed=true]{border:2px solid #ff6656}
 #videoReview p{font-size:13px;color:#d1c7bb}
 </style>
-<button id="exitVideo" style="float:right">Close</button><h2>References / Video</h2>
+<button id="exitVideo" style="float:right">Close</button><h2>Review video</h2><h3>1 · Check frames and transcript</h3>
 <img id="videoStill" style="width:100%;height:25vh;object-fit:contain;background:#111">
 <div id="videoFrames"></div>
 <p>Click frames to include or exclude them. Check the spoken measurements below. Click a timestamp to preview the closest frame.</p>
 <textarea id="speechText" placeholder="Transcript · edit uncertain measurements here"></textarea>
 <p id="speechStatus" role="status"></p>
-<label id="languageLabel">Spoken language <select id="language"><option value="auto">Auto-detect</option></select></label> <button id="speechRetry">Transcribe locally</button> <button id="draftBrief">Send transcript + frames to Codex</button>
-<p>Review the instructions before adding them to the project message. Audio stays on this PC.</p>
+<label id="languageLabel">Spoken language <select id="language"><option value="auto">Auto-detect</option></select></label> <button id="speechRetry">Transcribe locally</button> <button id="draftBrief" class="primary">Draft instructions with Codex →</button>
+<p>Drafting sends the transcript and selected frames to Codex. Audio stays on this PC.</p><h3>2 · Add instructions to your project</h3><button id="copyTranscript">Use transcript instead</button>
 <textarea id="briefText" placeholder="Editable instructions"></textarea>
 <button id="useBrief">Add to message</button>
 </dialog>
 <dialog id="pairBox" style="background:#19191b;color:ivory;width:335px;border:1px solid #555;border-radius:12px">
-  <h2>Capture</h2><div id="qr"></div><p id="pairInfo" role="status"></p>
+  <h2>Scan with your phone</h2><p>Open Camera and scan this code. Choose a photo or video, then tap Send on your phone.</p><div id="qr"></div><p id="pairInfo" role="status"></p>
   <p>Same Wi-Fi · 10 minutes · 24 uploads. Keep the QR code private.</p>
   <button id="switchPair">Use local HTTP</button>
-  <button id="stopPair">Stop</button> <button id="hidePair">Hide</button></dialog>
+  <button id="stopPair">End session</button> <button id="hidePair">Keep connected</button></dialog>
   <dialog id="editBox" style="background:#19191b;border:0"><button id="closeEdit">Close</button><br><iframe id="editorPhoto" style="width:60vw;height:78vh;border:0"></iframe></dialog>
   <script src="peerjs.min.js"></script><script src="direct.js"></script><script src="qr.js"></script>
   <script src="app.js"></script><script src="flow.js"></script>

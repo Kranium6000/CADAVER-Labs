@@ -8,9 +8,14 @@ button,input,textarea,select,label{min-width:0;background:#252527;color:inherit;
 button,label,select{cursor:pointer}textarea{text-align:left;width:100%;resize:vertical}
 canvas{display:block;width:100%;height:39vh;object-fit:contain;background:#09090a;touch-action:none;border-radius:9px}
 small,p{font-size:13px;color:#c0b9b1}#send{background:#e94939;border:0;color:white;width:100%;font-weight:650;margin-top:10px}
+#status:not(:empty){border-left:2px solid #ff7263;padding:8px 12px;background:#1f1f22;line-height:1.45;font-size:15px}
+#status{position:sticky;top:0;z-index:5}
+button:disabled{opacity:.5}
+#clipPanel button{margin-bottom:8px}
 [hidden]{display:none}#pages{overflow:auto}#pages button{flex:none}#pages .active{border-color:#ff7263}
 </style>
 <header><b>CADAVER LABS</b>Capture</header>
+<p id="status" role="status">Choose a photo or video. Use trusted Wi-Fi only.</p>
 <section id="sources"><label>Take photo<input hidden type="file" accept="image/*" capture="environment"></label><label>Photo library<input id="files" hidden type="file" accept="image/*" multiple></label></section>
 <section id="videos"><label>Record video<input hidden id="record" type="file" capture="environment" accept="video/*"></label><label>Choose video<input hidden id="movie" type="file" accept="video/*"></label></section>
 <div id="clipPanel" hidden>
@@ -19,7 +24,7 @@ small,p{font-size:13px;color:#c0b9b1}#send{background:#e94939;border:0;color:whi
 <button id="uploadClip" style="background:#bf3228;width:100%">Send video references to PC</button>
 <button hidden id="framesOnly" style="width:100%;margin-top:8px">Send frames only · no audio</button>
 </div>
-<p id="status">Add photos to References on your PC. Only use trusted Wi-Fi.</p>
+
 <main hidden id="work">
 <section id="pages"></section>
 <canvas id="photo"></canvas>
@@ -48,7 +53,7 @@ if(securePage){
        tag.onerror=()=>fail(Error("Reload Capture."));document.head.append(tag);
      });
    }
-   direct=Direct.phone(location.hash.slice(1),s=>{say(s);el("videos").hidden=el("sources").hidden=!s.startsWith("Connected");});
+   direct=Direct.phone(location.hash.slice(1),s=>{say(s.startsWith("Connected")?"Connected · Choose a photo or video to send to your PC.":s);el("videos").hidden=el("sources").hidden=!s.startsWith("Connected");});
  })().catch(e=>say(e.message));
 }
 function upload(type,body){
@@ -159,7 +164,7 @@ el("send").onclick=async()=>{
    if(!r.ok)throw Error("Check the session or image size.");
    queue.shift();
   }
-  say("Saved to References on your PC.");el("work").hidden=true;
+  say("Saved to References. On your PC, check the photo to include it in the next request.");el("work").hidden=true;
  }catch(e){say("Transfer failed. "+e.message+" Retry or scan a new code.")}
  finally{document.body.inert=false}
 };
@@ -171,7 +176,7 @@ for(const id of ["record","movie"])el(id).onchange=e=>{
  if(file.size>2000000000){el("clipPanel").hidden=true;return say("Trim to 2 GB or less first.");}
  if(movieFile)URL.revokeObjectURL(film.src);
  el("framesOnly").hidden=true;movieFile=file;film.src=URL.createObjectURL(file);film.load();
- el("clipPanel").hidden=false;say("Review the clip before sending.");
+ el("clipPanel").hidden=false;say("Play the clip to check the sound, then send it to your PC.");
 };
 function waitMedia(event){
  return new Promise((resolve,reject)=>{
@@ -318,7 +323,7 @@ async function sendVideo(silent){
   say(silent?"Sending frames only…":"Sending audio and frames…");
   const res=await upload(1,packet);
   if(!res.ok)throw Error("Check the session and try again.");
-  say(silent?"Frames saved without audio. Enter notes in References.":"Saved in References. Open the video on your PC to transcribe.");
+  say(silent?"Frames saved without audio. Enter notes in References.":"Saved in References. Open the video on your PC, check the transcript and add it to your project.");
   el("clipPanel").hidden=true;URL.revokeObjectURL(film.src);movieFile=null;
   el("movie").value=el("record").value="";
  }catch(e){say("Video failed. "+e.message);}

@@ -1447,6 +1447,7 @@ async function run() {
     }
   }
   busy = false;
+  if(stageIndex===3)printState();
 }
 function add(parent, tag, text) {
   let e = document.createElement(tag);
@@ -1495,7 +1496,7 @@ $("undo").onclick = () => travel(past, future);
 $("redo").onclick = () => travel(future, past);
 document.addEventListener("keydown", e => {
   if (e.key === "Escape" && measuring) { clearMeasure(); draw(); return; }
-  if (!e.ctrlKey || e.altKey || e.target.matches("textarea,input[type=text],input[type=number]")) return;
+  if (!e.ctrlKey || e.altKey || e.target.matches("textarea,input:not([type]),input[type=text],input[type=number]")) return;
   const k = e.key.toLowerCase();
   if (k === "z" || k === "y") {
     e.preventDefault();
@@ -1890,6 +1891,7 @@ $("slicer").onclick = (e) =>
   fileAction(async () => {
     await api("slicer", { change: e.shiftKey });
     msg("Sent to slicer");
+    $("printNext").textContent="Sent to slicer. Review orientation, material and layers there before printing.";
   });
 const bridge = window.chrome?.webview, panel = $("updatePanel");
 let updating=false, cameraAfterUpdate;
@@ -2081,9 +2083,9 @@ function populate(){
     add(feed,"p",row.note);
   }
   if(!labRows.length){
-    add(feed,"b","START A PROJECT");
-    add(feed,"p","Open a SCAD file and describe the next revision. Pick a point to include its coordinates.");
-    add(feed,"p","Try offline raises the sample tray to 50 mm without contacting Codex.");
+    add(feed,"b","READY TO EDIT");
+    add(feed,"p","Describe the change below. For a precise location, click Mark point and then a surface.");
+    if(project.name==="Tray")add(feed,"p","Try offline raises the sample tray to 50 mm without contacting Codex.");
   }
   feed.scrollTop=feed.scrollHeight;
   revs.querySelector(".selected")?.scrollIntoView({block:"nearest",inline:"nearest"});
@@ -2100,6 +2102,7 @@ async function startLab(saved){
   resetPhotos();
   originalSource=saved?.originalSource??project.code;
   $("projectName").textContent=project.name;
+  $("connection").textContent="Sign in for AI features, or check an existing session.";
   $("promptText").value="";
   resetMark();
   selectedRev=0;
@@ -2129,7 +2132,7 @@ $("verify").onclick=()=>account(false);
 async function requestRevision(demo,fromReview=false){
   if(pendingTurn || busy || difference) return msg("Finish the current preview first.");
   const message=fromReview?(project.code===blankSource?"Create the first parametric model from the approved brief and checklist.":"Revise the current model using the approved brief and checklist."):demo?"Raise the tray to 50 mm.":$("promptText").value.trim();
-  if(!message) return $("promptText").focus();
+  if(!message){$("connection").textContent="Describe a change before sending.";return $("promptText").focus();}
   if(!demo && $("code").value!==project.code.replace(/\r\n?/g,"\n")) return msg("Apply or discard your code edits first.");
   const request={photos:demo?[]:[...attached],message,workflow:demo?undefined:contextData(),code:project.code,params:snapshot(),points:fromReview?[]:currentPoints().map((xyz,i)=>({number:i+1,xyz_mm:xyz})),parent:selectedRev};
   pendingTurn=true;
@@ -2143,7 +2146,7 @@ async function requestRevision(demo,fromReview=false){
       try{revision=await api("first-source",{code:row.code});originalSource=row.code;}
       catch(e){msg("Draft saved in Version History · "+e.message);}
     }
-    if(!fromReview)for(const id of request.photos){attached.delete(id);const box=$(id);if(box)box.checked=false;}
+    if(!fromReview)for(const id of request.photos){attached.delete(id);const box=$(id);if(box){box.checked=false;box.parentElement.classList.remove("included");}}
     if(!demo&&!fromReview){$("promptText").value="";persistFlow();}
     if(JSON.stringify(request.params)===JSON.stringify(snapshot()) && $("code").value===project.code.replace(/\r\n?/g,"\n") && !busy){
       activate(labRows.length);
@@ -2185,17 +2188,18 @@ async function refreshPhotos(){
       const cell=add($("photos"),"div","");
       cell.style.cssText="display:flex;align-items:center;gap:3px";
       if(photo.frames){
-        const video=add(cell,"button","▶ "+photo.frames.length+" frames");
+        const video=add(cell,"button","▶ Review video · "+photo.frames.length+" frames");
         video.style.whiteSpace="nowrap";
         video.onclick=()=>reviewVideo(id,photo);
         continue;
       }
       const box=add(cell,"input","");
-      box.type="checkbox"; box.id=id;box.checked=attached.has(id);box.title="Attach to next message";
+      box.type="checkbox"; box.id=id;box.checked=attached.has(id);box.title="Include in the next request";cell.classList.toggle("included",box.checked);
       box.style.cssText="width:16px;height:16px;accent-color:#ed5446";
       box.onchange=()=>{
         if(box.checked&&attached.size>=6){box.checked=false;msg("Select up to six photos");}
         if(box.checked)attached.add(id);else attached.delete(id);
+        cell.classList.toggle("included",box.checked);
       };
       const img=add(cell,"img","");
       img.src=photo.thumb; img.alt="Edit photo";img.title=photo.note||"Edit photo";
@@ -2309,7 +2313,7 @@ async function reviewVideo(id,data){
  $("useBrief").textContent=stageIndex===1?"Add to notes":"Add to message";
  const stored=await api("lab-review",{id});
  if(epoch!==videoSession||projectEpoch!==photoEpoch)return;
- for(const c of [text,brief,$("videoFrames"),$("speechRetry"),$("draftBrief"),$("useBrief")])c.inert=false;
+ for(const c of [text,brief,$("videoFrames"),$("copyTranscript"),$("speechRetry"),$("draftBrief"),$("useBrief")])c.inert=false;
  const selected=new Set(stored.frames??data.frames.map((_,i)=>i).filter(i=>i%Math.ceil(data.frames.length/20)===0));
  let saving=Promise.resolve();
  function save(){
@@ -2317,12 +2321,17 @@ async function reviewVideo(id,data){
    saving=saving.then(()=>projectEpoch===photoEpoch&&api("lab-review",{id,data})).catch(e=>status.textContent=e.message);
  }
  text.value=stored.text||"";brief.value=stored.brief||"";
- text.oninput=brief.oninput=save;
+ text.oninput=brief.oninput=()=>{save();update();};
  const preview=i=>$("videoStill").src=data.frames[i].image;
  const buttons=$("videoFrames");buttons.replaceChildren();
  function update(){
    status.textContent=selected.size+" / 24 frames selected";
-   $("draftBrief").disabled=selected.size>24;
+   $("draftBrief").disabled=selected.size>24||!text.value.trim();
+   $("copyTranscript").disabled=!text.value.trim();
+   $("useBrief").disabled=!brief.value.trim();
+   $("useBrief").classList.toggle("primary",!!brief.value.trim());
+   $("draftBrief").classList.toggle("primary",!brief.value.trim());
+   if(selected.size>24)status.textContent+=" · Deselect frames to continue.";
  }
  data.frames.forEach((f,i)=>{
   const b=add(buttons,"button","");add(b,"img","").src=f.thumb;add(b,"span",f.time.toFixed(1)+" s");
@@ -2341,16 +2350,21 @@ async function reviewVideo(id,data){
   preview(i);buttons.children[i].scrollIntoView({block:"nearest",inline:"center"});
  };
  $("exitVideo").onclick=()=>dialog.close();
+ $("copyTranscript").onclick=()=>{
+   if(!text.value.trim()){status.textContent="Enter a transcript first.";text.focus();return;}
+   if(brief.value.trim()&&!confirm("Replace the current instructions with the transcript?"))return;
+   brief.value=text.value;save();update();brief.focus();
+ };
  $("useBrief").onclick=()=>{
   if(!brief.value.trim())return;
   const msg=$(stageIndex===1?"refNotes":"promptText"),next=[msg.value,brief.value].filter(Boolean).join("\n");
   if(next.length>msg.maxLength){status.textContent="Shorten the instructions first.";return;}
-  msg.value=next;if(stageIndex===1)dirtyReview();dialog.close();msg.focus();
+  msg.value=next;if(stageIndex===1){dirtyReview();$("reviewStatus").textContent="Video instructions added. Analyze references when ready.";}dialog.close();msg.focus();
  };
  async function run(local){
   if(!local&&!text.value.trim()){status.textContent="Add a transcript first.";return;}
   if(local&&text.value&&!confirm("Replace your edited transcript?"))return;
-  const controls=[text,brief,buttons,$("language"),$("speechRetry"),$("draftBrief"),$("useBrief")];
+  const controls=[text,brief,buttons,$("language"),$("copyTranscript"),$("speechRetry"),$("draftBrief"),$("useBrief")];
   controls.forEach(c=>c.inert=true);
   status.textContent=local?"Transcribing locally…":"Drafting instructions in Codex…";
   try{
@@ -2360,7 +2374,7 @@ async function reviewVideo(id,data){
    if(local)text.value=result.text;else brief.value=result.note;
    save();update();
    if(local&&!text.value)status.textContent="No speech found. Enter the measurements manually.";
-   if(!local)brief.focus();
+   if(!local){brief.focus();$("useBrief").scrollIntoView({block:"nearest"});}
   }catch(e){if(live())status.textContent=e.message;}
   finally{if(epoch===videoSession)controls.forEach(c=>c.inert=false);}
  }

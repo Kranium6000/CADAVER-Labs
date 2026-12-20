@@ -73,7 +73,7 @@
   live.onplay=()=>voice.pause();voice.onplay=()=>live.pause();
   begin.hidden=true;el("cancelMic").textContent="Discard";
   el("reviewMic").hidden=false;el("sendMic").disabled=!s.heard;
-  status.textContent=s.heard?"Recording ready. Review before sending.":"No microphone signal recorded. Discard and try again.";
+  status.textContent=s.heard?"Play the audio below to check your measurements, then tap Send.":"No microphone signal recorded. Discard and try again.";
  }
  launch.onclick=async()=>{
   if(session)return;
@@ -99,7 +99,7 @@
    s.node=new AudioWorkletNode(s.ctx,"speech-meter");
    s.source=s.ctx.createMediaStreamSource(s.stream);
    s.source.connect(s.node).connect(s.ctx.destination);
-   status.textContent="Say a few words. Start unlocks when the mic responds.";
+   status.textContent="Speak to test your microphone. Start recording becomes available when the meter moves.";
    s.node.port.onmessage=({data})=>{
     if(session!==s||begin.hidden)return;
     let peak=0;for(const x of data)peak=Math.max(peak,Math.abs(x));
@@ -142,7 +142,7 @@
    if(packet.size>40000000)throw Error("Clip too large");
    status.textContent="Sending audio and frames…";
    if(!(await upload(1,packet)).ok)throw Error("PC rejected clip");
-   close();say("Saved in References. Open the video on your PC to transcribe.");
+   close();say("Saved in References. On your PC, select Review video, check the transcript and add it to your project.");
   }catch(e){status.textContent=e.message;}
   finally{el("sendMic").disabled=el("cancelMic").disabled=false;}
  };
