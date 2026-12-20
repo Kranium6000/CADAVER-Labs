@@ -35,8 +35,17 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await p.waitForFunction("!!previousFull && !busy");
     await p.waitForFunction(()=>document.querySelector("#projectList img")?.src.startsWith("data:image/jpeg;base64,/9j/"));
     assert(thumbnail.length>1000);
-    for(const width of [780,1500]){
+    for(const width of [780,960,1280,1500]){
       await p.setViewportSize({width,height:920});
+      assert(await p.locator("header").evaluate(el=>{
+        const bounds=el.getBoundingClientRect();
+        const pic=el.querySelector(".portrait");
+        return pic.naturalWidth>0 && getComputedStyle(pic).objectFit==="contain" &&
+          el.scrollWidth<=el.clientWidth && [pic,...el.querySelectorAll(".brandType svg")].every(node=>{
+            const b=node.getBoundingClientRect();
+            return b.width>=50 && b.height>=14 && b.top>bounds.top && b.bottom<bounds.bottom;
+          });
+      }),"Clipped Labs branding at "+width);
       assert(await p.locator("header").evaluate(el=>el.scrollHeight<=el.clientHeight),"Vertical toolbar overflow");
     }
     assert.equal(await p.innerText("#accountMenu"),"•••");

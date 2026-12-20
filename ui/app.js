@@ -20,7 +20,7 @@ $("msg").onclick = () => alert($("msg").title);
 const headers = { "X-Cadaver": location.hash.slice(1) };
 async function watchWindow() {
   headers["X-Window"] = crypto.randomUUID();
-  document.title = "CADAVER [" + headers["X-Window"].slice(0, 8) + "]";
+  document.title = "CADAVER LABS [" + headers["X-Window"].slice(0, 8) + "]";
   try {
     const response = await fetch("/watch", { method: "POST", headers });
     if (!response.ok) return;

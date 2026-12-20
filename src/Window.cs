@@ -10,6 +10,18 @@ static class Window {
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool SetProcessDPIAware();
 
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr handle,int attribute,ref int value,int size);
+    static void ThemeCaption(Form form) {
+        if(SystemInformation.HighContrast) return;
+        // Unsupported DWM attributes leave the system caption unchanged.
+        int dark=1, charcoal=ColorTranslator.ToWin32(form.BackColor);
+        int ivory=ColorTranslator.ToWin32(Color.FromArgb(255,240,214));
+        DwmSetWindowAttribute(form.Handle,20,ref dark,4);
+        DwmSetWindowAttribute(form.Handle,35,ref charcoal,4);
+        DwmSetWindowAttribute(form.Handle,36,ref ivory,4);
+    }
+
     [STAThread]
     static int Main(string[] args) {
         SetProcessDPIAware();
@@ -17,13 +29,14 @@ static class Window {
         var url = new Uri(args[0]);
         bool failed = false;
         using (var form = new Form {
-            Text = "CADAVER LABS", BackColor = Color.FromArgb(21,21,21),
+            Text = "CADAVER LABS", BackColor = Color.FromArgb(26,26,28),
             Icon = new Icon(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"CADAVER.ico")),
             StartPosition = FormStartPosition.CenterScreen,
             Size = new Size(Math.Min(1440,Screen.PrimaryScreen.WorkingArea.Width),
                             Math.Min(960,Screen.PrimaryScreen.WorkingArea.Height)),
             MinimumSize = new Size(780,520)
         }) {
+            form.HandleCreated += delegate { ThemeCaption(form); };
             var view = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = form.BackColor };
             form.Controls.Add(view);
             form.Shown += async delegate {

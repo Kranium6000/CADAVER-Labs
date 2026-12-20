@@ -44,17 +44,12 @@
       color: #cec8c2;
       font-size: 12px;
     }
-    header {padding-left:0}
-    .portrait {
-      width:68px;height:100%;flex-shrink:0;
-      overflow:hidden;background:#19191a;
-      
-    }
-    .portrait img {width:60px;height:60px;object-fit:contain;border-radius:4px}
-    .wordmark {width:158px;flex:none;margin:0 2px 0 2px;color:#fff0d6}
-    @media (max-width:950px) {
-      .wordmark {width:132px;margin-right:4px}
-    }
+    .brand{display:flex;align-items:center;gap:12px;margin-right:10px}
+    .portrait{display:block;width:76px;height:76px;object-fit:contain}
+    .brandType{display:flex;align-items:center;gap:9px;color:#fff0d6}
+    .wordmark{width:154px}
+    .labsMark{width:78px;color:#ff6656}
+    .brandType svg{display:block;height:auto;flex:none}
     button,
     select,
     input {
@@ -240,7 +235,6 @@
       border-color: var(--hot);
     }
     @media (max-width: 850px) {
-      .wordmark,
       #hint {
         display: none;
       }
@@ -399,12 +393,11 @@ body.intake :is(#dims,#view,#chat,aside,#resizePanel,#edit,#tool,#export,#chatTo
 #chat h2{font-size:17px}
 #chat #layout{display:inline-block}
 #checkSummary{max-height:140px;overflow:auto}
-header{overflow-x:auto;overflow-y:hidden;min-width:0}
-header .portrait{display:grid;place-items:center end}
+header{min-width:0;flex-wrap:wrap;background:#1a1a1c;padding:6px 14px 6px 10px;border-color:#393939}
 header>*{flex-shrink:0}
 @media(max-width:850px){#workflow .columns{grid-template-columns:1fr}#steps{gap:2px}}
 /* Guided project workflow */
-body{grid-template-rows:68px 58px minmax(0,1fr) 36px}
+body{grid-template-rows:auto 58px minmax(0,1fr) 36px}
 header{gap:7px;padding-right:14px}
 header button{padding:8px 10px}
 #steps{gap:0;justify-content:center;background:#19191a}
@@ -511,7 +504,7 @@ body.intake #accountMenu,body.final #accountMenu{margin-left:auto}
 #videoReview button{white-space:normal}
 #videoReview textarea{min-height:85px}
 #videoReview #videoStill{height:19vh!important}
-@media(max-width:1100px){header .wordmark{width:112px}header button{font-size:12px;padding:7px}header button svg{display:none}#steps button{padding:0 12px}}
+@media(max-width:1100px){header button{font-size:12px;padding:7px}header button svg{display:none}#steps button{padding:0 12px}}
 @media(max-width:850px){#workflow .columns{grid-template-columns:1fr}#steps button{font-size:13px;padding:0 6px}}
 #workflow #start{display:grid;grid-template-columns:clamp(175px,22vw,280px) minmax(0,680px);gap:clamp(24px,5vw,80px);max-width:1100px;margin:3vh auto}
 #workflow #start[hidden]{display:none}
@@ -529,10 +522,36 @@ body.intake #accountMenu,body.final #accountMenu{margin-left:auto}
 #projectTitle{box-sizing:border-box;width:100%;font-size:18px;padding:12px;margin:6px 0 16px;background:#202021;color:#fff0dc;border:1px solid #494949;border-radius:6px}
 #briefForm{min-width:0}
 #briefForm label:not([hidden]){display:block}
+header button{background:#262628;color:#fff0d6;border-color:#454448}
+header #approve{background:#bc3027;border-color:#e24c42;color:#fff0d6}
+@media(max-width:1300px){
+  header .brandType{flex-direction:column;align-items:flex-start;gap:4px}
+  header .wordmark{width:122px}
+  header .labsMark{width:66px}
+  header .brand{gap:8px;margin-right:3px}
+  header .portrait{width:66px;height:66px}
+  header button svg{display:none}
+}
+@media(max-width:1000px){
+  header{gap:4px;padding:5px 7px}
+  header .wordmark{width:94px}
+  header .labsMark{width:56px}
+  header .portrait{width:56px;height:56px}
+  header button,header #approve,header #export{padding:7px 5px}
+}
+@media(max-width:860px){
+  header .brand{margin-right:auto}
+  header #accountMenu,header #updates{order:-1}
+  header .brand{order:-2}
+  header::after{content:"";flex-basis:100%;height:0;order:-1}
+  header #approve{margin-left:auto}
+}
 </style>
   <body class="compact">
   <header>
-    <div class="portrait"><img src="/portrait.png" alt="" /></div>
+    <div class="brand" role="img" aria-label="CADAVER LABS">
+    <img class="portrait" src="/portrait.png" alt="">
+    <div class="brandType" aria-hidden="true">
     <svg class="wordmark" viewBox="-1 -1 163 28" role="img" aria-label="CADAVER" fill="currentColor" fill-rule="evenodd">
       <g fill="var(--hot)">
         <path d="M20 0H5L0 5V21L5 26H20V20H7V6H20Z"/>
@@ -543,8 +562,14 @@ body.intake #accountMenu,body.final #accountMenu{margin-left:auto}
       <path transform="translate(-3)" d="M92 0H99L104 20L109 0H116L109 26H99Z"/>
       <path transform="translate(-4)" d="M119 0H138V6H126V10H137V16H126V20H138V26H119Z"/>
       <path transform="translate(-5)" d="M142 0H159L163 4V14L159 17L166 26H157L151 18H149V26H142ZM149 6V12H156V6Z"/>
-    </svg
-    ><span style="font:700 11px Segoe UI,sans-serif;letter-spacing:1px;color:#ff7566;margin-right:9px">LABS</span><button id="newProject">New</button><button id="open" data-icon="M2 18V5h7l3 3h10v10z M2 11h20">Open SCAD</button
+    </svg>
+    <svg class="labsMark" viewBox="-1 -1 89 28" fill="currentColor" fill-rule="evenodd">
+      <path d="M0 0H7V20H17V26H0Z"/>
+      <path transform="translate(18)" d="M0 26L7 0H17L24 26H17L16 21H8L7 26ZM9 15H15L12 5Z"/>
+      <path d="M44 0H60L64 4V10L61 13L65 16V22L61 26H44ZM51 6V10H57V6ZM51 16V20H58V16Z"/>
+      <path d="M87 0V6H74V10H83L87 14V22L83 26H67V20H80V16H71L67 12V4L71 0Z"/>
+    </svg>
+    </div></div><button id="newProject">New</button><button id="open" data-icon="M2 18V5h7l3 3h10v10z M2 11h20">Open SCAD</button
     ><button id="tool" data-icon="M3 6h18M3 12h18M3 18h18M8 3v6M16 9v6M9 15v6">
       Tools</button
     ><button id="edit" data-icon="M7 6l-6 6 6 6M17 6l6 6-6 6M14 3l-4 18">
