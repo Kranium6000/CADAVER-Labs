@@ -16,10 +16,10 @@ small,p{font-size:13px;color:#c0b9b1}#send{background:#e94939;border:0;color:whi
 <div id="clipPanel" hidden>
 <video id="film" playsinline controls preload="auto" style="width:100%;max-height:34vh"></video>
 <p>Up to 5 min · 2 GB. Say dimensions aloud and hold the calipers in view. Only audio and sampled frames go to the PC <span id="transport">over local HTTP</span>.</p>
-<button id="uploadClip" style="background:#bf3228;width:100%">Send video evidence to PC</button>
+<button id="uploadClip" style="background:#bf3228;width:100%">Send video references to PC</button>
 <button hidden id="framesOnly" style="width:100%;margin-top:8px">Send frames only · no audio</button>
 </div>
-<p id="status">Add photos to Evidence on your PC. Only use trusted Wi-Fi.</p>
+<p id="status">Add photos to References on your PC. Only use trusted Wi-Fi.</p>
 <main hidden id="work">
 <section id="pages"></section>
 <canvas id="photo"></canvas>
@@ -141,7 +141,7 @@ el("mm").oninput=()=>{
  const value=label(selected.type);
  if(value){selected.label=value;if(!current.marks.includes(selected))current.marks.push(selected);draw()}
 };
-if(embedded)window.onmessage=e=>{if(e.origin===location.origin&&e.source===parent){queue=[e.data];say("Evidence · edits are saved as a new copy.");show(e.data)}};
+if(embedded)window.onmessage=e=>{if(e.origin===location.origin&&e.source===parent){queue=[e.data];say("References · edits are saved as a new copy.");show(e.data)}};
 el("send").onclick=async()=>{
  document.body.inert=true;
  try{
@@ -159,7 +159,7 @@ el("send").onclick=async()=>{
    if(!r.ok)throw Error("Check the session or image size.");
    queue.shift();
   }
-  say("Saved to Evidence on your PC.");el("work").hidden=true;
+  say("Saved to References on your PC.");el("work").hidden=true;
  }catch(e){say("Transfer failed. "+e.message+" Retry or scan a new code.")}
  finally{document.body.inert=false}
 };
@@ -318,7 +318,7 @@ async function sendVideo(silent){
   say(silent?"Sending frames only…":"Sending audio and frames…");
   const res=await upload(1,packet);
   if(!res.ok)throw Error("Check the session and try again.");
-  say(silent?"Frames saved without audio. Enter notes in Evidence.":"Saved in Evidence. Open the video on your PC to transcribe.");
+  say(silent?"Frames saved without audio. Enter notes in References.":"Saved in References. Open the video on your PC to transcribe.");
   el("clipPanel").hidden=true;URL.revokeObjectURL(film.src);movieFile=null;
   el("movie").value=el("record").value="";
  }catch(e){say("Video failed. "+e.message);}

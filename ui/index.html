@@ -358,7 +358,50 @@ body.noChat main{grid-template-columns:1fr minmax(292px,24vw)}
 body.noChat #chat{display:none}
 body.noChat aside{display:block}
 @media(max-width:1100px){body:not(.noChat) main{grid-template-columns:1fr 310px}body:not(.noChat) aside{display:none}#chat{grid-column:2;grid-row:1}#view{grid-column:1;grid-row:1}#layout{display:none}}
-  </style>
+  body{grid-template-rows:74px 48px minmax(0,1fr) 36px}
+#steps{display:flex;align-items:center;justify-content:center;gap:3vw;background:#181819;border-bottom:1px solid #393939}
+#steps button{height:100%;background:none;border:0;border-bottom:2px solid transparent;border-radius:0;color:#b9b4af}
+#steps button.active{border-color:var(--hot);color:#fff0d6}
+#steps b{margin-right:9px;color:#ff7566;font:12px monospace}
+#panelTabs{display:flex;gap:6px;align-items:center}
+#panelTabs .selected{border-color:#ff6459}
+body.compact main{position:relative;grid-template-columns:1fr clamp(310px,var(--panel,25vw),48vw)}
+body.compact main aside{display:none}
+body.compact.params main aside{display:block;grid-column:2;grid-row:1;padding-top:16px}
+body.params #chat,body.focus #chat,body.focus main aside,body.focus #resizePanel{display:none!important}
+body.compact.focus main{grid-template-columns:1fr}
+#resizePanel{position:absolute;right:clamp(310px,var(--panel,25vw),48vw);height:100%;width:7px;cursor:ew-resize;touch-action:none;z-index:8}
+#resizePanel:hover{background:#ff645955}
+#workflow{grid-column:1/-1;grid-row:1;overflow:auto;padding:5vh 5vw;background:#131415}
+#workflow section{max-width:980px;margin:auto}
+#workflow #start{max-width:640px;margin:6vh auto}
+#workflow h1{font-size:34px;margin:12px 0}
+#workflow p,#finishPanel p,.reviewText{color:#c6beb4;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+#workflow textarea,#questions input{box-sizing:border-box;width:100%;padding:14px;background:#222224;color:inherit;border:1px solid #484849;border-radius:8px;font:16px/1.5 "Segoe UI",sans-serif;margin:12px 0;resize:vertical}
+.flowRow{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.flowRow>:last-child{margin-left:auto}
+#workflow .columns{display:grid;grid-template-columns:1.35fr 1fr;gap:24px}
+.card,#finishPanel{padding:20px;background:#1b1b1d;border:1px solid #3c3938;border-radius:10px}
+.card{align-self:start}
+#workflow button,#finishPanel button{margin:4px 0}
+#workflow .primary,#finishPanel .primary,#approve{background:#bc3027;color:white;border-color:#db4f41}
+#questions fieldset{margin:18px 0 0;padding:10px 0;border:none;border-top:1px solid #444}
+#questions button{font-size:13px;margin-right:5px}
+#workflow #photos{flex-wrap:wrap;margin:15px 0}
+#workflow #photos img{width:128px!important;height:100px!important;object-fit:contain}
+#finishPanel{grid-column:2;grid-row:1;overflow:auto;border-radius:0}
+#finishPanel label{display:flex;align-items:center;justify-content:space-between;margin:16px 0}
+#finishPanel button{width:100%}
+body.intake main{grid-template-columns:1fr}
+body.intake :is(#view,#chat,aside,#resizePanel,#edit,#tool,#export,#chatToggle,#slicer),body.final :is(#chat,aside,#resizePanel,#chatToggle){display:none!important}
+#chat details{flex:none}#chat summary{margin:0 0 6px}
+#chat{gap:9px;padding:14px}
+#chat h2{font-size:17px}
+#chat #layout{display:inline-block}
+#checkSummary{max-height:140px;overflow:auto}
+header{overflow-x:auto}header>*{flex-shrink:0}
+@media(max-width:850px){#workflow .columns{grid-template-columns:1fr}#steps{gap:2px}}
+</style>
   <body class="compact">
   <header>
     <div class="portrait"><img src="/portrait.png" alt="" /></div>
@@ -373,12 +416,12 @@ body.noChat aside{display:block}
       <path d="M119 0H138V6H126V10H137V16H126V20H138V26H119Z"/>
       <path d="M142 0H159L163 4V14L159 17L166 26H157L151 18H149V26H142ZM149 6V12H156V6Z"/>
     </svg
-    ><span style="font:600 11px monospace;letter-spacing:1.6px;color:#ff7566;margin-right:6px">LABS</span><button id="open" data-icon="M2 18V5h7l3 3h10v10z M2 11h20">Open</button
+    ><span style="font:600 11px monospace;letter-spacing:1.6px;color:#ff7566;margin-right:6px">LABS</span><button id="newProject">New</button><button id="open" data-icon="M2 18V5h7l3 3h10v10z M2 11h20">Open</button
     ><button id="tool" data-icon="M3 6h18M3 12h18M3 18h18M8 3v6M16 9v6M9 15v6">
       Tools</button
     ><button id="edit" data-icon="M7 6l-6 6 6 6M17 6l6 6-6 6M14 3l-4 18">
       Code</button
-    ><button id="chatToggle">Project</button><button id="updates" hidden>Updates</button
+    ><button id="chatToggle">Panel</button><button id="approve">Approve design →</button><button id="updates" hidden>Updates</button
     ><button id="export" data-icon="M12 2v13m-5-5 5 5 5-5M3 15v6h18v-6">
       Export STL
     </button>
@@ -393,14 +436,45 @@ body.noChat aside{display:block}
     <p id="updateStatus" role="status"></p><p id="notes"></p>
     <button id="install" hidden>Update &amp; Restart</button>
   </dialog>
-  <main><section id="chat">
-  <div class="labTop"><span>CADAVER &nbsp; / &nbsp; LABS</span><button id="layout">Split</button></div>
+  <div id="steps"></div>
+<main>
+<div id="resizePanel"></div>
+<div id="workflow" hidden>
+<section id="start">
+<h1>What are we making?</h1>
+<p>Describe the part and what it needs to do. Add measurements next.</p>
+<textarea id="briefInput" rows="5" maxlength="3000" placeholder="I need a replacement handle for a wardrobe key…"></textarea>
+<div class="flowRow"><button id="sample">Explore sample</button><button id="continueBrief" class="primary">Add references →</button></div>
+</section>
+<section id="refs" hidden>
+<h1>References</h1><p id="description"></p>
+<div class="columns"><div>
+<div class="flowRow"><h2>Photos &amp; video</h2><button id="captureNow">Capture ↗</button></div>
+<div id="photoSlot"></div>
+<p>Check photos to include them. Open a video to review its transcript and add its instructions to Notes.</p>
+<label>Notes<textarea id="refNotes" rows="5" maxlength="12000" placeholder="Measurements, material and constraints…"></textarea></label>
+<div id="accountSlot"></div>
+</div><div class="card">
+<h2>Checklist</h2>
+<p id="analysisHint">Collect your references first. Analyze sends the brief, notes and checked photos to Codex for review.</p>
+<button id="analyze" class="primary">Analyze references →</button>
+<div id="questions"></div><button hidden id="generate" class="primary">Generate first draft →</button>
+<p id="reviewStatus" role="status"></p>
+</div></div></section></div>
+<section id="finishPanel" hidden><h2>Final Form</h2><p>Anycubic Kobra S1</p><div id="printStats" class="reviewText"></div>
+<div id="printParts"></div>
+<h3>Print notes</h3><label>Material<select id="material"><option>PLA</option><option>PETG</option><option>ASA</option><option>TPU</option></select></label>
+<label>Layer height<select id="layer"><option>0.20 mm</option><option>0.16 mm</option><option>0.12 mm</option><option>0.28 mm</option></select></label>
+<p>Apply these notes in your slicer. STL files contain geometry only.</p>
+<button class="primary" id="savePrint">Export STL</button><div id="launchSlot"></div><p>Open the last exported STL to slice and print.</p><button id="returnDesign">← Back to Design</button></section>
+<section id="chat">
+  <div id="panelTabs"><button class="selected" id="chatTab">Chat</button><button id="layout">Parameters</button><button id="hidePanel" title="Hide panel · Tab">»</button></div>
   <h2 id="projectName">Project</h2>
-  <div class="labTop"><button id="login">Sign in with ChatGPT</button><button id="verify">Check</button></div>
-  <div id="connection">Local project</div>
-  <div class="labTop"><span>Remains</span></div><div id="revisions"></div>
+  <div id="accountHome"><div id="accountBar"><div class="labTop"><button id="login">Sign in with ChatGPT</button><button id="verify">Check</button></div>
+  <div id="connection">Local project</div></div></div>
+  <details id="historyBox"><summary>Version History</summary><div id="revisions"></div></details><details><summary>Checklist</summary><div id="checkSummary" class="reviewText"></div><button id="reviewAgain">Review references</button></details>
   <div id="messages"></div>
-  <div class="labTop"><span>Evidence</span><button id="pair">Capture</button></div>
+  <div class="labTop"><span>References</span><button id="pair">Capture</button></div>
   <div id="photos" style="display:flex;gap:8px;overflow:auto;flex:none"></div>
   <div id="composer">
     <button id="pickPoint">＋ Pick a point</button>
@@ -485,7 +559,7 @@ body.noChat aside{display:block}
         · Zoom
       </div>
     </div>
-    <aside>
+    <aside><button id="backChat">← Chat</button>
       <h2>Parameters</h2>
       <small style="display:block;margin:-6px 0 12px;color:#b8aca3">Shift + drag for fine adjustment</small>
       <button id="reload" hidden>File changed · Reload</button>
@@ -521,7 +595,7 @@ body.noChat aside{display:block}
 #videoFrames [aria-pressed=true]{border:2px solid #ff6656}
 #videoReview p{font-size:13px;color:#d1c7bb}
 </style>
-<button id="exitVideo" style="float:right">Close</button><h2>Evidence / Video</h2>
+<button id="exitVideo" style="float:right">Close</button><h2>References / Video</h2>
 <img id="videoStill" style="width:100%;height:25vh;object-fit:contain;background:#111">
 <div id="videoFrames"></div>
 <p>Click frames to include or exclude them. Check the spoken measurements below. Click a timestamp to preview the closest frame.</p>
@@ -539,5 +613,5 @@ body.noChat aside{display:block}
   <button id="stopPair">Stop</button> <button id="hidePair">Hide</button></dialog>
   <dialog id="editBox" style="background:#19191b;border:0"><button id="closeEdit">Close</button><br><iframe id="editorPhoto" style="width:60vw;height:78vh;border:0"></iframe></dialog>
   <script src="peerjs.min.js"></script><script src="direct.js"></script><script src="qr.js"></script>
-  <script src="app.js"></script>
+  <script src="app.js"></script><script src="flow.js"></script>
 </html>

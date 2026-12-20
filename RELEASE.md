@@ -1,4 +1,4 @@
-## Capture and transcription
-- Automatic spoken language detection. Choose a language in video review and transcribe again from the local recording. Briefs follow the transcript language.
-- HTTPS Capture via GitHub Pages when available. PeerJS Cloud coordinates pairing and Google STUN helps discover connectivity. These services can see network metadata. Evidence travels over a direct WebRTC connection with an additional QR session key.
-- Choose **Use local HTTP** on trusted networks if Pages or WebRTC is unavailable. This mode is unencrypted and never selected automatically.
+## Project workflow
+Start with a short Brief and choose a new SCAD filename. Collect References with Capture, review video instructions and check photos before sending to Codex. Answer the project checklist to generate a first draft. Opening a regular SCAD file goes directly to Design.
+
+Switch between Chat and Parameters, drag the panel edge, or use Tab from the viewport. Version History keeps generated revisions separate from the original. Final Form brings together part selection, print checks, STL export and the slicer shortcut. Material and layer height are local reminders only.

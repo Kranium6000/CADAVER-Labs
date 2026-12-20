@@ -117,8 +117,16 @@ impl Project {
                 fs::write(path, data)?;
                 Ok(b"{}".to_vec())
             }
-            "open" | "init" => {
-                let p = if route == "open" {
+            "open" | "init" | "new" => {
+                let p = if route=="new" {
+                    let path=pick(&self.window,"new","")?;
+                    if !path.to_string_lossy().to_lowercase().ends_with(".scad") || path.with_extension("cadaver.json").exists(){
+                        return Err("Choose a new .scad filename".into());
+                    }
+                    let mut f=fs::File::create_new(&path).map_err(|_|"Choose a new writable filename")?;
+                    std::io::Write::write_all(&mut f,b"// CADAVER LABS blank project")?;
+                    path
+                } else if route == "open" {
                     pick(&self.window, "open", "")?
                 } else {
                     self.path.clone()
@@ -139,8 +147,15 @@ impl Project {
                 self.path = p;
                 self.last = None;
                 Ok(serde_json::to_vec(
-                    &json!({"effects":effects,"name":self.path.file_stem().unwrap().to_string_lossy(),"code":code,"resume":self.resume.take(),"revision":self.revision()?,"variants":presets}),
+                    &json!({"welcome":route=="init" && std::env::args_os().nth(1).is_none(),"effects":effects,"name":self.path.file_stem().unwrap().to_string_lossy(),"code":code,"resume":self.resume.take(),"revision":self.revision()?,"variants":presets}),
                 )?)
+            }
+            "first-source" => {
+                if fs::read(&self.path)?!=b"// CADAVER LABS blank project"{return Err("Source changed on disk".into());}
+                let source=v["code"].as_str().ok_or("Missing source")?;
+                if source.is_empty() || source.len()>120000{return Err("Invalid source".into());}
+                fs::write(&self.path,source)?;
+                Ok(serde_json::to_vec(&self.revision()?)?)
             }
             "checkpoint" => {
                 let id = nonce();
@@ -465,6 +480,7 @@ fn main() -> Result<()> {
             "peerjs.min.js" => ("text/javascript",include_bytes!("../ui/peerjs.min.js").to_vec()),
             "direct.js" => ("text/javascript",include_bytes!("../ui/direct.js").to_vec()),
             "qr.js" => ("text/javascript",include_bytes!("../ui/qr.js").to_vec()),
+            "flow.js" => ("text/javascript",include_bytes!("../ui/flow.js").to_vec()),
             "app.js" => ("text/javascript", include_bytes!("../ui/app.js").to_vec()),
             "three.js" => (
                 "text/javascript",

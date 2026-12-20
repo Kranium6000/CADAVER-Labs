@@ -1773,7 +1773,7 @@ function controls(saved = {}, selected) {
     );
   commitEdit();
   reset = true;
-  preview();
+  if(project.code!==blankSource)preview();
 }
 function variants(name = "") {
   let s = $("variant");
@@ -1799,6 +1799,7 @@ $("save").onclick = async () => {
 };
 async function load(route) {
   const first=!project;
+  if(!first)await persistFlow();
   project = await api(route);
   if(first) initEffects(project.effects || {});
   revision = project.revision;
@@ -1817,10 +1818,11 @@ async function load(route) {
   cameraAfterUpdate = state?.camera;
   controls(state?.params, state?.parts);
   await startLab(state?.lab);
+  await openFlow(route);
 }
 async function fileAction(action) {
   cancelTests();
-  const buttons = ["open", "export", "slicer"].map($);
+  const buttons = ["open", "newProject", "export", "slicer"].map($);
   if (buttons.some((b) => b.disabled)) return;
   buttons.forEach((b) => (b.disabled = true));
   try {
@@ -2114,21 +2116,25 @@ async function account(login){
 }
 $("login").onclick=()=>account(true);
 $("verify").onclick=()=>account(false);
-async function requestRevision(demo){
+async function requestRevision(demo,fromReview=false){
   if(pendingTurn || busy || difference) return msg("Finish the current preview first.");
-  const message=demo?"Raise the tray to 50 mm.":$("promptText").value.trim();
+  const message=fromReview?(project.code===blankSource?"Create the first parametric model from the approved brief and checklist.":"Revise the current model using the approved brief and checklist."):demo?"Raise the tray to 50 mm.":$("promptText").value.trim();
   if(!message) return $("promptText").focus();
   if(!demo && $("code").value!==project.code.replace(/\r\n?/g,"\n")) return msg("Apply or discard your code edits first.");
-  const request={photos:demo?[]:[...attached],message,code:project.code,params:snapshot(),point:anchor,parent:selectedRev};
+  const request={photos:demo?[]:[...attached],message,workflow:demo?undefined:contextData(),code:project.code,params:snapshot(),point:fromReview?null:anchor,parent:selectedRev};
   pendingTurn=true;
-  const keys=["open","submitTurn","demoRun","apply","promptText"];
+  const keys=["open","newProject","submitTurn","demoRun","apply","promptText"];
   keys.forEach(id=>$(id).disabled=true);
   $("connection").textContent=demo?"Preparing local example…":"Waiting for Codex…";
   try{
     const row=await api(demo?"lab-demo":"lab-send",request);
     labRows.push(row);
-    for(const id of request.photos){attached.delete(id);const box=$(id);if(box)box.checked=false;}
-    if(!demo) $("promptText").value="";
+    if(request.code===blankSource){
+      try{revision=await api("first-source",{code:row.code});originalSource=row.code;}
+      catch(e){msg("Draft saved in Version History · "+e.message);}
+    }
+    if(!fromReview)for(const id of request.photos){attached.delete(id);const box=$(id);if(box)box.checked=false;}
+    if(!demo&&!fromReview) $("promptText").value="";
     if(JSON.stringify(request.params)===JSON.stringify(snapshot()) && $("code").value===project.code.replace(/\r\n?/g,"\n") && !busy){
       activate(labRows.length);
       $("connection").textContent="V"+row.index+" saved locally";
@@ -2141,8 +2147,6 @@ async function requestRevision(demo){
 }
 $("demoRun").onclick=()=>requestRevision(true);
 $("submitTurn").onclick=()=>requestRevision(false);
-
-load("init");
 
 const attached=new Set(), seenPhotos=new Set();
 let photoEpoch=0, pairTimer, pairUntil=0, readingEpoch;
@@ -2292,6 +2296,7 @@ async function reviewVideo(id,data){
  const epoch=++videoSession,dialog=$("videoReview"),status=$("speechStatus"),text=$("speechText"),brief=$("briefText");
  const live=()=>epoch===videoSession&&dialog.open;
  const projectEpoch=photoEpoch;
+ $("useBrief").textContent=stageIndex===1?"Add to notes":"Add to message";
  const stored=await api("lab-review",{id});
  if(epoch!==videoSession||projectEpoch!==photoEpoch)return;
  for(const c of [text,brief,$("videoFrames"),$("speechRetry"),$("draftBrief"),$("useBrief")])c.inert=false;
@@ -2328,9 +2333,9 @@ async function reviewVideo(id,data){
  $("exitVideo").onclick=()=>dialog.close();
  $("useBrief").onclick=()=>{
   if(!brief.value.trim())return;
-  const msg=$("promptText"),next=[msg.value,brief.value].filter(Boolean).join("\n");
+  const msg=$(stageIndex===1?"refNotes":"promptText"),next=[msg.value,brief.value].filter(Boolean).join("\n");
   if(next.length>msg.maxLength){status.textContent="Shorten the instructions first.";return;}
-  msg.value=next;dialog.close();msg.focus();
+  msg.value=next;if(stageIndex===1)dirtyReview();dialog.close();msg.focus();
  };
  async function run(local){
   if(!local&&!text.value.trim()){status.textContent="Add a transcript first.";return;}
