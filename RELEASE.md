@@ -1,1 +1,1 @@
-Anchor bone grain, pores, carving and patina to the moving surface during the approach and spring motion. Preview only.
+Continuous visual bevel width including zero. Limit edge shading to finite segments and refresh material bindings when switching finishes. Preview only.

@@ -167,8 +167,17 @@ const fs=require("fs"), assert=require("node:assert/strict");
       corner.computeVertexNormals();prepareBevel(corner);
       if(corner.attributes.recess.array.some((v,i)=>v!==Number(i<9)))throw Error("Stain crossed a separate surface");
       corner.dispose();
+      const grazing=new T.BufferGeometry();
+      grazing.setAttribute("position",new T.Float32BufferAttribute([
+        0,0,0, 1,0,0, 101,.01,0, 1,0,0, 0,0,0, 0,0,1,
+        101,.01,0, 1,0,0, 50,.002,0
+      ],3));
+      grazing.computeVertexNormals();prepareBevel(grazing);
+      const run=grazing.attributes.edgeRun.array;
+      if(run[8]<99||run[2]!==-1||run[19]<99)throw Error("Unbounded tangent "+run);
+      grazing.dispose();
       $("bevel").value=0;style();
-      if(mesh.material.onBeforeCompile!==boneSurface)throw Error("Bevel off");
+      if(mesh.material.onBeforeCompile!==bevelBone||bevelWidth.value!==0)throw Error("Bevel off");
       $("bevel").value=.12;style();
       if(mesh.material.onBeforeCompile!==bevelBone)throw Error("Bevel on");
     });
@@ -251,7 +260,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await p.evaluate(()=>{
       const pos=mesh.geometry.attributes.position.array,before=pos.slice();
       $("finish").value="Polished bone";$("bevel").value=0;$("patina").value=0;applyView();
-      if($("patinaRow").hidden||stainAmount.value!==0||mesh.material.onBeforeCompile!==polishedBone)
+      if($("patinaRow").hidden||stainAmount.value!==0||mesh.material.onBeforeCompile!==polishedBevel||bevelWidth.value!==0)
         throw Error("Polished bone without bevel");
       const g=mesh.geometry,field=patinaField(g);
       if(!field.edgeMap.image.data.some(x=>x>200)||!g.attributes.patchWidth.array.some(x=>x<1.5)||
@@ -309,26 +318,27 @@ const fs=require("fs"), assert=require("node:assert/strict");
       zoom=35;yaw=Math.PI/4;pitch=.47;target.set(56.25,-35.25,30);draw();
       return previous;
     });
-    await p.evaluate(()=>{
-      // Reproduce the old shader input by disabling tip-only channels.
-      const {edgeMM,edgeTilt}=mesh.geometry.attributes;
-      window.savedTilt=edgeTilt.array.slice();
-      for(let j=0;j<edgeTilt.count*3;j+=9)for(let k=0;k<3;k++){
-        if(edgeMM.array[j+4*k]===0||edgeMM.array[j+3*((k+1)%3)+k]!==0||edgeMM.array[j+3*((k+2)%3)+k]!==0)for(let n=0;n<3;n++)edgeTilt.array[j+3*n+k]=0;
-      }
-      edgeTilt.needsUpdate=true;draw();
-    });
-    const oldRim=await p.locator("#view").screenshot();
-    await p.evaluate(()=>{
-      const tilt=mesh.geometry.attributes.edgeTilt;
-      tilt.array.set(window.savedTilt);delete window.savedTilt;tilt.needsUpdate=true;draw();
-    });
-    const rimView=await p.locator("#view").screenshot();
+    const widths=[];
+    for(const mm of [.12,0,.06,.24,.4,0,.12]){
+      await p.evaluate(mm=>{
+        const el=$("bevel");el.value=String(mm);
+        el.dispatchEvent(new Event("input",{bubbles:true}));
+        if(bevelWidth.value!==mm||$("bevelValue").textContent!==mm.toFixed(2)+" mm")throw Error("Bevel input "+mm);
+      },mm);
+      widths.push(await p.locator("#view").screenshot());
+    }
+    const [rimView,off,thin,medium,wide,offAgain,restored]=widths;
+    assert(off.equals(offAgain)&&rimView.equals(restored),"Width did not recover after zero");
+    assert(new Set(widths.map(x=>x.toString("base64"))).size===5,"Bevel behaved like a switch");
+    for(const finish of ["Bone","Carved bone"])await p.evaluate(finish=>{
+      $("finish").value=finish;applyView();
+    },finish);
+    assert(rimView.equals(await p.locator("#view").screenshot()),"Finish changed after round trip");
     await p.evaluate(([z,y,t,...point])=>{zoom=z;yaw=y;pitch=t;target.fromArray(point);draw();},rimPose);
     const comparison=await browser.newPage();
-    await comparison.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*5})));
+    await comparison.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*7})));
     await comparison.setContent('<style>body{margin:0}img{display:block}</style>'+
-      [polishedView,carvedView,translatedView,oldRim,rimView].map(b=>'<img src="data:image/png;base64,'+b.toString("base64")+'">').join(""));
+      [polishedView,carvedView,translatedView,off,thin,medium,wide].map(b=>'<img src="data:image/png;base64,'+b.toString("base64")+'">').join(""));
     await comparison.locator("body").screenshot({path:"Frizz.png"});
     await comparison.close();
     await p.evaluate(()=>{zoom=1.1;box.getCenter(target);draw();});

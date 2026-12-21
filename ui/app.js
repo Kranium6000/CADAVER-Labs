@@ -1101,7 +1101,7 @@ function boneSurface(shader){
 // Three interpolated distances cover each triangle and its incident rims.
 function prepareBevel(g){
   const pos=g.attributes.position.array,norm=g.attributes.normal.array;
-  const count=pos.length/3,dist=new Float32Array(pos.length),weights=new Int8Array(pos.length);
+  const count=pos.length/3,dist=new Float32Array(pos.length),runout=new Float32Array(pos.length),weights=new Int8Array(pos.length);
   // Group adjacent smooth triangles, retaining whether each patch actually
   // touches a concave edge. A convex rim separates the face from its sides.
   // Share shading normals only through genuinely adjacent, shallow edges.
@@ -1164,6 +1164,17 @@ function prepareBevel(g){
         const col=vertex%3,offset=(vertex-col)*3+col;
         const height=c.fromArray(pos,3*vertex).sub(a).cross(b).length();
         dist[3*vertex+col]=height;
+        // Distance past the finite segment. Only the opposite vertex can
+        // project outside, so one affine coordinate handles either end.
+        const along=c.fromArray(pos,3*vertex).sub(a).dot(b);
+        const length=c.fromArray(pos,3*v).distanceTo(a);
+        if(along<0||along>length){
+          const base=vertex-vertex%3;
+          const first=base+(col+1)%3,second=base+(col+2)%3;
+          const far=ids[first]===(along<0?ids[v]:ids[u])?first:second;
+          runout[3*far+col]=-length;
+          runout[3*vertex+col]=Math.max(-along,along-length);
+        }
         weights[offset]=weights[offset+3]=weights[offset+6]=amount;
       }
     }
@@ -1207,6 +1218,11 @@ function prepareBevel(g){
       na.addScaledVector(nb,-na.dot(nb)).normalize();
       const du=b.dot(na),dv=c.dot(na);
       if(du<-.00001||dv<-.00001||Math.max(du,dv)<.00001)continue;
+      // A tip is not an infinite line. Fade along its tangent too, so
+      // a triangle grazing a circular cutout cannot shade a whole wall.
+      nb.crossVectors(nb,na);
+      runout[j+3*u+col]=Math.abs(b.dot(nb));
+      runout[j+3*v+col]=Math.abs(c.dot(nb));
       dist[j+3*u+col]=Math.max(0,du);
       dist[j+3*v+col]=Math.max(0,dv);
       weights[j+col]=weights[j+3+col]=weights[j+6+col]=tilt;
@@ -1247,23 +1263,26 @@ function prepareBevel(g){
   for(let i=0;i<count;i+=3)recess.fill(contact[root(i/3)],i,i+3);
   g.setAttribute("recess",new T.BufferAttribute(recess,1));
   creaseLines.set(g,new Uint32Array(creases));
+  g.setAttribute("edgeRun",new T.BufferAttribute(runout,3));
   g.setAttribute("edgeMM",new T.BufferAttribute(dist,3));
   g.setAttribute("edgeTilt",new T.BufferAttribute(weights,3,true));
 }
 const bevelWidth={value:.12};
 function bevelShader(shader){
   shader.uniforms.bevelWidth=bevelWidth;
-  shader.vertexShader="attribute vec3 edgeMM,edgeTilt; varying vec3 facetMM,facetTilt;\n"+shader.vertexShader.replace("#include <begin_vertex>",
-    "#include <begin_vertex>\nfacetMM=edgeMM;facetTilt=edgeTilt;");
-  shader.fragmentShader="uniform float bevelWidth; varying vec3 facetMM,facetTilt;\n"+shader.fragmentShader.replace("#include <normal_fragment_maps>",`
+  shader.vertexShader="attribute vec3 edgeMM,edgeTilt,edgeRun; varying vec3 facetMM,facetTilt,facetRun;\n"+shader.vertexShader.replace("#include <begin_vertex>",
+    "#include <begin_vertex>\nfacetMM=edgeMM;facetTilt=edgeTilt;facetRun=edgeRun;");
+  shader.fragmentShader="uniform float bevelWidth; varying vec3 facetMM,facetTilt,facetRun;\n"+shader.fragmentShader.replace("#include <normal_fragment_maps>",`
     #include <normal_fragment_maps>
     vec3 screenX=dFdx(-vViewPosition),screenY=dFdy(-vViewPosition);
     vec3 gradX=cross(screenY,normal),gradY=cross(normal,screenX);
     vec3 dxEdge=dFdx(facetMM),dyEdge=dFdy(facetMM);
     vec3 pixels=max(abs(dxEdge)+abs(dyEdge),vec3(.00001));
-    vec3 reach=max(vec3(bevelWidth),pixels*.8);
-    vec3 bend=facetTilt*min(vec3(1.),vec3(bevelWidth)/reach);
+    // Continuous pixel coverage, including widths smaller than one pixel.
+    vec3 reach=sqrt(vec3(bevelWidth*bevelWidth)+.64*pixels*pixels);
+    vec3 bend=facetTilt*(vec3(bevelWidth)/reach);
     bend*=1.-smoothstep(vec3(0.),reach,facetMM);
+    bend*=1.-smoothstep(reach,2.*reach,facetRun);
     float determinantEdge=dot(screenX,gradX);
     vec3 edgeSlope=(dot(dxEdge,bend)*gradX+dot(dyEdge,bend)*gradY)/max(abs(determinantEdge),.0000001);
     normal=normalize(normal-edgeSlope);
@@ -1281,6 +1300,7 @@ function style() {
     mesh.material=new ModelMaterial({side:T.DoubleSide});
   }
   let m = mesh.material;
+  const previousHook=m.onBeforeCompile;
   m.vertexColors = mesh.userData.diff || $("over").checked;
   m.color.set(m.vertexColors ? "white" : $("color").value);
   const bone=renderTier>=3&&$("finish").selectedIndex>=3&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked;
@@ -1291,7 +1311,8 @@ function style() {
   }
   bevelWidth.value=+$("bevel").value;
   $("bevelValue").textContent=bevelWidth.value.toFixed(2)+" mm";
-  const bevel=renderTier>=3&&bevelWidth.value>0&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked&&!measuring&&!$("axis").selectedIndex&&!mesh.userData.draft;
+  // Zero is a uniform value, not a change of shader program.
+  const bevel=renderTier>=3&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked&&!measuring&&!$("axis").selectedIndex&&!mesh.userData.draft;
   studioAngle();
   const polished=bone&&$("finish").selectedIndex>=4&&!mesh.userData.draft;
   strokeStrength.value=$("finish").selectedIndex===5 ? +$("carving").value/100 : 0;
@@ -1306,6 +1327,9 @@ function style() {
     m.userData.polishGeometry=mesh.geometry;
     m.onBeforeCompile=bevel?polishedBevel:polishedBone;
   }else delete m.userData.polishGeometry;
+  // Three caches programs per material, but the uniform dictionary belongs
+  // to the last compiled hook. Drop that binding when changing shader family.
+  if(previousHook!==m.onBeforeCompile&&previousHook!==T.Material.prototype.onBeforeCompile)m.dispose();
   grainAmount.value=+$("grain").value/100;
   bonePores.value=+$("poreDepth").value/100;
   boneFibres.value=+$("fibreStrength").value/100;
