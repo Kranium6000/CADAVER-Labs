@@ -521,6 +521,18 @@ body.intake #settingsButton,body.final #settingsButton{margin-left:auto}
 #projectManager .manager-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 #managerStatus{min-height:1.4em;font-size:12px;color:#e5a487;overflow-wrap:anywhere}
 #sessionStatus{color:#afa69d;font-size:11px;white-space:nowrap}
+#measurePanel{position:absolute;left:14px;top:66px;width:min(330px,calc(100% - 28px));box-sizing:border-box;padding:14px;background:#1a1a1cf5;border:1px solid #554441;border-radius:10px;box-shadow:0 10px 24px #0005;z-index:5}
+.measure-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.measure-heading button{flex:none}
+#measurePanel label,#measurementForm label{display:block;font-size:12px;color:#c9bfb4;margin:8px 0 4px}#measurePanel select{width:100%;padding:7px}
+#measurePanel p{color:#ddd3c5;font-size:13px;margin:9px 0;line-height:1.45}#measurePanel small{color:#b6ada3;display:block;font-size:12px;line-height:1.4}
+#distance{display:block;color:#ffbeaa;font-weight:650;font-size:23px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}#distance:empty{display:none}
+.measure-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.measure-actions button{font-size:12px}
+#measureQuick[aria-pressed=true],.measurement-tabs button[aria-pressed=true]{border-color:#e35b4f;background:#392623;color:#fff4e6}
+#measurementLibrary{width:min(660px,calc(100vw - 28px));max-height:88vh;overflow:auto;box-sizing:border-box;padding:23px;background:#1a1a1c;color:#fff4e6;border:1px solid #554441;border-radius:12px}
+#measurementLibrary::backdrop{background:#0b0b0dc9}#measurementLibrary p{font-size:13px;line-height:1.5;color:#c6beb4;margin:10px 0}#measurementLibrary h2{margin-bottom:3px}#measurementProject{margin:0!important;color:#e5a487!important}
+.measurement-tabs{display:flex;gap:7px;margin:14px 0}.measurement-tabs button{flex:1}.measurement-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 12px;border-top:1px solid #393939;padding:12px 0}.measurement-row strong{display:block;overflow-wrap:anywhere}.measurement-row output{font-size:17px;font-weight:650;font-variant-numeric:tabular-nums;color:#ffcfb9;overflow-wrap:anywhere}.measurement-row small{color:#bcb2a7;display:block;overflow-wrap:anywhere}.measurement-row label{display:flex;align-items:center;gap:6px;color:#c9bfb4;font-size:12px}.measurement-row .measure-actions{grid-column:2;grid-row:1 / span 2;align-content:center;justify-content:flex-end;margin:0}.measurement-row .measure-actions button{padding:7px 9px}
+#measurementForm{padding:13px;border:1px solid #554441;background:#222224;border-radius:8px;margin-top:14px}#measurementForm h3{margin:0;padding:0;border:0}#measurementForm input:not([type=checkbox]),#measurementForm select{width:100%;padding:8px;box-sizing:border-box}#measurementForm input[type=checkbox]{vertical-align:middle}.measurement-fields{display:grid;grid-template-columns:2fr 1fr;gap:12px}#measurementStatus{min-height:1.4em;color:#e5a487!important}
+@media(max-width:600px){.measurement-row{grid-template-columns:minmax(0,1fr)}.measurement-row .measure-actions{grid-column:1;grid-row:auto;justify-content:flex-start}.measurement-fields{grid-template-columns:1fr}}
 #projectList button{display:flex;align-items:center;gap:10px;padding:7px;background:transparent;border-color:transparent}
 #projectList span{flex:none;width:clamp(38px,4vw,56px);aspect-ratio:1;display:grid;place-items:center;background:#242325;border-radius:6px;color:#c0a99b;font-size:24px;overflow:hidden}
 #projectList img{width:100%;height:100%;object-fit:cover}
@@ -778,6 +790,7 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
 <div id="photoSlot"></div>
 <p id="refCount" role="status"></p>
 <label>Notes &amp; measurements<textarea id="refNotes" rows="4" maxlength="12000" placeholder="Add known measurements, tolerances or assembly requirements."></textarea></label>
+<div class="flowRow"><button id="referenceMeasurements">Measurement library</button><small id="referenceMeasurementCount"></small></div>
 
 </div><div class="card">
 <span class="kicker" id="reviewStep">02 · Review</span><h2 id="reviewTitle">Ready for questions?</h2>
@@ -806,6 +819,7 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
   <div id="designInfo">
     <details id="historyBox"><summary>Version History</summary><div id="revisions"></div></details>
     <details><summary>Checklist</summary><div id="checkSummary" class="reviewText"></div><button id="reviewAgain">Review references</button></details>
+    <button id="designMeasurements">Measurement library</button>
   </div>
   <div id="messages"></div>
   <div id="composer">
@@ -831,8 +845,17 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
       ><canvas id="cube" title="Click a face to align"></canvas>
       <nav>
         <button id="fit">Fit</button><button id="iso">3D</button
-        ><button id="projection">Perspective</button>
+        ><button id="projection">Perspective</button><button id="measureQuick" aria-pressed="false" title="Measure the displayed model">Measure</button>
       </nav>
+      <section id="measurePanel" hidden aria-label="Model measurement">
+        <div class="measure-heading"><strong>Measure model</strong><button id="closeMeasure" aria-label="Close measurement">×</button></div>
+        <label for="measureMode">Measurement type</label>
+        <select id="measureMode"><option value="distance">Distance · 2 points</option><option value="angle">Angle · 3 points</option><option value="circle">Circle diameter · 3 points</option></select>
+        <p id="measureInstruction" role="status" aria-live="polite"></p>
+        <output id="distance" aria-live="polite"></output><p id="measureComponents"></p>
+        <small>Measures the STL surface, not the original analytic CAD geometry. Shift + left drag to orbit while selecting.</small>
+        <div class="measure-actions"><button id="measureAgain">Start over</button><button id="keepMeasurement" disabled>Save measurement</button><button id="measureLibraryView">Library</button></div>
+      </section>
       <div id="tools" hidden>
         <div class="row">
           <input id="grid" type="checkbox" checked /> Grid · 10 / 50 mm
@@ -882,8 +905,7 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
           />
         </div>
         <div class="row">Finish <select id="finish"><option>Matte</option><option>Satin</option><option>Metal</option><option selected>Bone</option><option value="Polished bone">Polished bone</option><option value="Carved bone">Carved bone</option></select></div>
-        <button id="measure">Measure two points</button>
-        <p id="distance"></p>
+        <button id="measure">Measure model</button>
         <details><summary>Print check</summary><div id="analysis"></div></details>
       </div>
       <div id="source" hidden>
@@ -953,6 +975,22 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
 #videoReview :disabled{opacity:.52;cursor:default}
 </style>
 <div id="modelWait" hidden><span id="modelClock" aria-hidden="true"></span><strong id="modelPhase" role="status"></strong><progress aria-labelledby="modelPhase"></progress><small id="modelHint"></small><button id="cancelModel" hidden>Cancel request</button></div>
+<dialog id="measurementLibrary" aria-labelledby="measurementTitle">
+  <div class="measure-heading"><div><h2 id="measurementTitle">Measurement library</h2><p id="measurementProject" data-verbatim></p></div><button id="measurementClose">Done</button></div>
+  <p>Reference measurements can be included in Codex requests. Model measurements are local snapshots, not design requirements.</p>
+  <div class="measurement-tabs" role="group" aria-label="Measurement sources"><button id="referenceTab" aria-pressed="true">References</button><button id="modelTab" aria-pressed="false">Model snapshots</button></div>
+  <div id="measurementRows"></div>
+  <div class="measure-actions"><button id="addMeasurement" class="primary">Add reference</button><button id="importMeasurements">Add confirmed checklist</button></div>
+  <form id="measurementForm" hidden>
+    <h3 id="measurementFormTitle">Add reference</h3>
+    <label for="measurementLabel">Name</label><input id="measurementLabel" maxlength="100" required autocomplete="off" placeholder="e.g. Overall width">
+    <div class="measurement-fields"><div><label for="measurementValue">Value with units</label><input id="measurementValue" required maxlength="160" placeholder="e.g. 32.5 mm"></div><div id="measurementKindField"><label for="measurementKind">Type</label><select id="measurementKind"><option value="measured">Measured</option><option value="target">Target</option><option value="estimated">Estimated</option><option value="assumption">Assumption</option></select></div></div>
+    <div id="measurementOriginField"><label for="measurementOrigin">Source or note (optional)</label><input id="measurementOrigin" maxlength="240" placeholder="e.g. Caliper, video timestamp or drawing"></div>
+    <label id="measurementIncludeLabel"><input type="checkbox" id="measurementInclude"> Include in Codex requests</label>
+    <div class="measure-actions"><button class="primary" id="measurementSave" type="submit">Save measurement</button><button id="measurementCancel" type="button">Cancel</button></div>
+  </form>
+  <p id="measurementStatus" role="status" aria-live="polite"></p>
+</dialog>
 <dialog id="projectManager" aria-labelledby="managerTitle">
   <h2 id="managerTitle">Manage projects</h2>
   <label for="managerProject">Project</label><select id="managerProject" data-verbatim></select>
@@ -1000,7 +1038,7 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
 <label id="languageLabel">Spoken language <select id="language"><option value="auto">Auto-detect</option></select></label> <button id="speechRetry">Transcribe locally</button> <button id="draftBrief" class="primary">Draft instructions with Codex →</button>
 <p>Drafting sends the transcript and selected frames to Codex. Audio stays on this PC.</p><h3>2 · Add instructions to your project</h3><button id="copyTranscript">Use transcript instead</button>
 <textarea id="briefText" placeholder="Editable instructions"></textarea>
-<button id="useBrief">Add to message</button>
+<button id="useBrief">Add to message</button> <button id="videoMeasurement">Save selected text as measurement</button>
 </dialog>
 <dialog id="pairBox" style="background:#19191b;color:ivory;width:335px;border:1px solid #555;border-radius:12px">
   <h2>Scan with your phone</h2><p>Open Camera and scan this code. Choose a photo or video, then tap Send on your phone.</p><div id="qr"></div><p id="pairInfo" role="status"></p>

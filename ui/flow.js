@@ -265,7 +265,7 @@ function referenceState(){
  ].filter(Boolean).join(" ");
  $("analysisHint").textContent=flow.questions?
    "Check the summary and answer each question. You can type a value or choose an option.":
-   "Analyze sends your brief, notes and "+selected+" selected photo"+(selected===1?"":"s")+" to Codex. You’ll review the questions before a model is created.";
+   "Analyze sends your brief, notes, included reference measurements and selected photos to Codex. You’ll review the questions before a model is created.";
  $("reviewTitle").textContent=flow.questions?"Checklist":"Ready for questions?";
  $("reviewStep").textContent=flow.questions?"03 · Confirm details":"02 · Review";
  $("analyze").classList.toggle("primary",!flow.questions);
@@ -338,7 +338,108 @@ function persistFlow(){
  return writes;
 }
 function later(){clearTimeout(flowSaveTimer);flowSaveTimer=setTimeout(persistFlow,280);}
-function reviewData(){return {brief:$("briefInput").value.trim(),notes:$("refNotes").value.trim(),photos:[...attached]};}
+const measurementLimit=48;
+let measurementTab="reference",editingMeasurement=null,modelMeasurementDraft=null,measurementWriteEpoch=0;
+function measurementRows(){return Array.isArray(flow.measurements)?flow.measurements.filter(m=>m&&typeof m.id==="string"&&typeof m.label==="string"&&typeof m.value==="string"&&["reference","model"].includes(m.source)):[];}
+function referenceMeasurements(){return measurementRows().filter(m=>m.source!=="model"&&m.include===true).map(({label,value,kind,origin})=>({label,value,kind,source:origin||"User reference"}));}
+function measurementCounts(){
+ const rows=measurementRows(),refs=rows.filter(m=>m.source!=="model");
+ $("referenceMeasurementCount").textContent=refs.length?refs.length+" · "+Locale.translate("Included")+" "+referenceMeasurements().length:"";
+ $("designMeasurements").textContent=Locale.translate("Measurement library")+(rows.length?" · "+rows.length:"");
+}
+async function measurementChange(referencesChanged=false,success="Measurement saved."){
+ const epoch=++measurementWriteEpoch,owner=project;
+ measurementCounts();
+ if(referencesChanged)dirtyReview();
+ renderMeasurementLibrary();$("measurementStatus").textContent="Saving measurements…";
+ try{await persistFlow();if(owner===project&&epoch===measurementWriteEpoch)$("measurementStatus").textContent=success;}
+ catch(e){if(owner===project&&epoch===measurementWriteEpoch)$("measurementStatus").textContent=Locale.translate("Measurements not saved")+" · "+e.message;}
+}
+function renderMeasurementLibrary(){
+ const root=$("measurementRows");root.replaceChildren();
+ const refs=measurementTab==="reference",rows=measurementRows().filter(m=>(m.source!=="model")===refs);
+ $("referenceTab").setAttribute("aria-pressed",String(refs));$("modelTab").setAttribute("aria-pressed",String(!refs));
+ $("addMeasurement").hidden=$("importMeasurements").hidden=!refs;
+ $("addMeasurement").disabled=measurementRows().length>=measurementLimit;
+ $("importMeasurements").disabled=!flow.confirmed||!flow.details?.length||measurementRows().length>=measurementLimit;
+ if(!rows.length)add(root,"p",refs?"No reference measurements yet.":"No saved model measurements yet. Measure in the viewport to add one.");
+ for(const row of rows){
+   const card=add(root,"div");card.className="measurement-row";
+   const body=add(card,"div");add(body,"strong",row.label).dataset.verbatim="";
+   add(body,"output",row.value).dataset.verbatim="";
+   const origin=refs?Locale.translate(kinds[row.kind]||"Estimated")+(row.origin?" · "+row.origin:""):
+     (row.version?"V"+row.version:Locale.translate("Original"))+" · "+Locale.translate("Model snapshot")+(row.variant?" · "+row.variant:"");
+   add(body,"small",origin).dataset.verbatim="";
+   if(!refs&&row.parts?.length)add(body,"small",row.parts.join(", ")).dataset.verbatim="";
+   if(!refs&&row.mode==="circle")add(body,"small","Three-point estimate · not automatic feature recognition.");
+   if(!refs&&row.parameters){const d=add(body,"details");add(d,"summary","Snapshot parameters");add(d,"small",row.parameters).dataset.verbatim="";}
+   if(refs){
+     const lab=add(body,"label"),check=add(lab,"input");check.type="checkbox";check.checked=!!row.include;check.setAttribute("aria-label",Locale.translate("Include in Codex requests")+" · "+row.label);lab.append("Include in Codex requests");
+     check.onchange=()=>{row.include=check.checked;measurementChange(true);};
+   }
+   const actions=add(card,"div");actions.className="measure-actions";
+   const editButton=add(actions,"button","Edit");editButton.onclick=()=>beginMeasurementEdit(row);
+   const remove=add(actions,"button","Remove");remove.onclick=()=>{
+     if(!confirm(Locale.translate("Remove this saved measurement?")))return;
+     flow.measurements=measurementRows().filter(m=>m.id!==row.id);measurementChange(refs&&row.include,"Measurement removed.");
+   };
+ }
+}
+function beginMeasurementEdit(row=null,prefill={}){
+ const model=row?.source==="model"||!!prefill.model;
+ editingMeasurement=row?.id||null;modelMeasurementDraft=model?(row||prefill.model):null;
+ $("measurementForm").hidden=false;
+ $("measurementFormTitle").textContent=row?"Edit measurement":model?"Save model snapshot":"Add reference";
+ $("measurementLabel").value=row?.label||prefill.label||(model?Locale.translate(measureLabels[modelMeasurementDraft.mode]):"");
+ $("measurementValue").value=row?.value||prefill.value||modelMeasurementDraft?.value||"";
+ $("measurementValue").readOnly=model;$("measurementKind").disabled=model;$("measurementKindField").hidden=model;
+ $("measurementKind").value=row?.kind||prefill.kind||"measured";
+ $("measurementOrigin").value=row?.origin||prefill.origin||"";$("measurementOrigin").disabled=model;$("measurementOriginField").hidden=model;
+ $("measurementIncludeLabel").hidden=model;$("measurementInclude").checked=row?!!row.include:prefill.include!==false;
+ $("measurementStatus").textContent="";$("measurementLabel").focus();
+}
+function closeMeasurementEdit(){
+ $("measurementForm").hidden=true;editingMeasurement=modelMeasurementDraft=null;
+}
+function openMeasurementLibrary(tab="reference",prefill=null){
+ if(!project||welcome||projectLoad||pendingTurn||reviewing)return;
+ measurementTab=tab;
+ $("measurementProject").textContent=project.name;
+ closeMeasurementEdit();$("measurementStatus").textContent="";
+ renderMeasurementLibrary();
+ if(!$("measurementLibrary").open)$("measurementLibrary").showModal();
+ if(prefill){if(measurementRows().length<measurementLimit)beginMeasurementEdit(null,prefill);else $("measurementStatus").textContent="Measurement library is full. Remove an entry first.";}
+}
+for(const [id,tab] of [["referenceTab","reference"],["modelTab","model"]])$(id).onclick=()=>{measurementTab=tab;closeMeasurementEdit();renderMeasurementLibrary();};
+$("referenceMeasurements").onclick=()=>openMeasurementLibrary("reference");
+$("designMeasurements").onclick=()=>openMeasurementLibrary("reference");
+$("measurementClose").onclick=()=>$("measurementLibrary").close();
+$("measurementLibrary").onclose=closeMeasurementEdit;
+$("addMeasurement").onclick=()=>beginMeasurementEdit();
+$("measurementCancel").onclick=closeMeasurementEdit;
+$("measurementForm").onsubmit=e=>{
+ e.preventDefault();
+ const label=$("measurementLabel").value.trim(),value=$("measurementValue").value.trim();
+ if(!label||!value)return $("measurementStatus").textContent="Enter a name and a value with units.";
+ const old=measurementRows().find(m=>m.id===editingMeasurement);
+ if(!old&&measurementRows().length>=measurementLimit)return $("measurementStatus").textContent="Measurement library is full. Remove an entry first.";
+ const row=modelMeasurementDraft?{...modelMeasurementDraft,label,source:"model",include:false,id:old?.id||crypto.randomUUID()}:
+   {id:old?.id||crypto.randomUUID(),source:"reference",label,value,kind:$("measurementKind").value,origin:$("measurementOrigin").value.trim(),include:$("measurementInclude").checked};
+ flow.measurements=old?measurementRows().map(m=>m.id===old.id?row:m):[...measurementRows(),row];
+ const changed=row.source!=="model"&&(row.include||old?.include);
+ closeMeasurementEdit();measurementChange(changed);
+};
+$("importMeasurements").onclick=()=>{
+ if(!flow.confirmed||!flow.details?.length)return;
+ const rows=[...measurementRows()];let added=0;
+ for(const d of flow.details){
+   const label=d.label.trim().slice(0,100),value=d.value.trim().slice(0,160);
+   if(rows.length>=measurementLimit||!label||!value||rows.some(r=>r.source!=="model"&&r.label===label&&r.value===value&&r.kind===d.kind))continue;
+   rows.push({id:crypto.randomUUID(),source:"reference",label,value,kind:d.kind,origin:(d.source||Locale.translate("Confirmed checklist")).slice(0,240),include:true});added++;
+ }
+ flow.measurements=rows;measurementChange(false,added?Locale.translate("Measurements added")+" · "+added:"No new measurements to add.");
+};
+function reviewData(){return {brief:$("briefInput").value.trim(),notes:$("refNotes").value.trim(),photos:[...attached],measurements:referenceMeasurements()};}
 function contextData(){return {...reviewData(),summary:flow.note,details:flow.confirmed?flow.details:undefined,answers:flow.questions?.map(q=>({question:q.label,answer:q.answer}))};}
 function dirtyReview(){
  if(stageIndex===0 && $("briefInput").value.trim())briefState();
@@ -404,7 +505,7 @@ function setStage(i){
  }else{
    $("params").before($("parts"));$("dims").before($("slicer"));
  }
- if(i!==2){$("tools").hidden=$("source").hidden=true;pickMode=false;pointButtons();}
+ if(i!==2){$("tools").hidden=$("source").hidden=true;pickMode=false;pointButtons();if(i<2)clearMeasure();}
  renderQuestions();briefState();printState();
  $("refTitle").textContent="References · "+project.name;
  $("guide").textContent="Use Parameters for local edits. When the preview looks right, choose Final Form.";
@@ -494,6 +595,7 @@ $("managerArchive").onclick=()=>manage("archive");
 async function openFlow(route){
  welcome=!!project.welcome;
  flow=welcome?{}:await api("lab-flow");
+ measurementCounts();
  customTitle=false;
  $("projectTitle").value="";
  renderProjects();
@@ -545,7 +647,7 @@ $("savePrint").onclick=()=>$("export").click();
 $("analyze").onclick=async()=>{
  if(reviewing||pendingTurn)return;
  const data=reviewData();
- if(!data.brief&&!data.notes&&!data.photos.length)return $("reviewStatus").textContent="Add a brief, notes or a checked photo first.";
+ if(!data.brief&&!data.notes&&!data.photos.length&&!data.measurements.length)return $("reviewStatus").textContent="Add a brief, notes, measurements or a checked photo first.";
  beginModelWait("Reviewing references…");
  reviewing=true;stepState();$("open").disabled=$("newProject").disabled=true;
  $("reviewStatus").textContent="Reviewing references…";

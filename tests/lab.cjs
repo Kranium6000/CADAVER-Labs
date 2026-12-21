@@ -632,7 +632,28 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await p.screenshot({path:"Brief.png"});
     await p.click("#continueBrief");
     assert.equal((await creation).postDataJSON().title,"Sample");
+    await p.click("#referenceMeasurements");
+    await p.click("#addMeasurement");
+    await p.fill("#measurementLabel","Outer width");
+    await p.fill("#measurementValue","82 mm");
+    await p.fill("#measurementOrigin","Caliper");
+    const savedMeasurements=p.waitForRequest(r=>r.url().endsWith("/lab-flow")&&r.postDataJSON().data.measurements?.length===1);
+    await p.click("#measurementSave");
+    assert.equal((await savedMeasurements).postDataJSON().data.measurements[0].include,true);
+    await p.waitForFunction(()=>$("measurementForm").hidden);
+    await p.click("#addMeasurement");
+    await p.fill("#measurementLabel","Unconfirmed note");
+    await p.fill("#measurementValue","79 mm");
+    await p.selectOption("#measurementKind","estimated");
+    await p.uncheck("#measurementInclude");
+    await p.click("#measurementSave");
+    await p.waitForFunction(()=>flow.measurements?.length===2);
+    assert.deepEqual(await p.evaluate(()=>referenceMeasurements()),[{label:"Outer width",value:"82 mm",kind:"measured",source:"Caliper"}]);
+    await p.screenshot({path:"MeasurementLibrary.png"});
+    await p.click("#measurementClose");
+    const firstReview=p.waitForRequest(r=>r.url().endsWith("/lab-analyze"));
     await p.click("#analyze");
+    assert.deepEqual((await firstReview).postDataJSON().measurements,[{label:"Outer width",value:"82 mm",kind:"measured",source:"Caliper"}]);
     await p.waitForSelector("#questions input");
     assert.match(await p.innerText("#questionCount"),/1 of 1/);
     await p.check("#detailsReview input[type=checkbox]");
@@ -664,6 +685,53 @@ const fs=require("fs"), assert=require("node:assert/strict");
     assert.equal(await p.evaluate(()=>labRows[0].request.workflow.answers[0].answer),"50 mm");
     const detail=await p.evaluate(()=>labRows[0].request.workflow.details[0]);
     assert.equal(detail.kind,"measured");assert.equal(detail.value,"82 mm");
+    assert.deepEqual(await p.evaluate(()=>labRows[0].request.workflow.measurements),[{label:"Outer width",value:"82 mm",kind:"measured",source:"Caliper"}]);
+    await p.evaluate(()=>{
+      const v=(x,y,z)=>new V(x,y,z);
+      const cases=[
+        ["distance",[v(0,0,0),v(3,4,0)],5],
+        ["angle",[v(1,0,0),v(0,0,0),v(0,1,0)],90],
+        ["circle",[v(0,5,0),v(0,0,5),v(0,-5,0)],10]
+      ];
+      for(const [mode,points,expected] of cases){
+        if(Math.abs((measureGeometry(mode,points)?.value??Infinity)-expected)>1e-8)throw Error("Invalid "+mode);
+      }
+      if(measureGeometry("circle",[v(0,0,0),v(1,0,0),v(2,0,0)]))throw Error("Collinear circle accepted");
+    });
+    await p.click("#measureQuick");
+    await p.waitForSelector("#measurePanel");
+    const selection=await p.evaluate(()=>{
+      const r=canvas.getBoundingClientRect(),hits=[];
+      for(let iy=1;iy<16;iy++)for(let ix=1;ix<16;ix++){
+        const clientX=Math.round(r.left+r.width*ix/16),clientY=Math.round(r.top+r.height*iy/16);
+        if(document.elementFromPoint(clientX,clientY)!==canvas)continue;
+        const picked=hit({target:canvas,clientX,clientY},mesh,camera);
+        if(picked)hits.push({x:clientX,y:clientY,xyz:picked.point.toArray()});
+      }
+      if(!hits.length)throw Error("No visible measurement points");
+      const a=hits[0],distance=b=>Math.hypot(...b.xyz.map((v,i)=>v-a.xyz[i]));
+      const b=hits.find(x=>distance(x)>5);
+      if(!b)throw Error("No suitable second point");
+      return {a,b,value:distance(b)};
+    });
+    await p.mouse.click(selection.a.x,selection.a.y);
+    await p.waitForFunction(()=>points.length===1);
+    await p.mouse.click(selection.b.x,selection.b.y);
+    await p.waitForFunction(()=>!!measureResult);
+    assert(Math.abs(parseFloat(await p.innerText("#distance"))-selection.value)<.05);
+    await p.screenshot({path:"Measurement.png"});
+    await p.click("#keepMeasurement");
+    await p.fill("#measurementLabel","Model snapshot");
+    await p.click("#measurementSave");
+    await p.waitForFunction(()=>flow.measurements?.length===3);
+    const modelMeasure=await p.evaluate(()=>flow.measurements.find(m=>m.source==="model"));
+    assert.equal(modelMeasure.include,false);
+    assert.equal(modelMeasure.mode,"distance");
+    assert.equal(modelMeasure.version,1);
+    assert.equal(await p.evaluate(()=>contextData().measurements.length),1);
+    await p.screenshot({path:"ModelMeasurements.png"});
+    await p.click("#measurementClose");
+    await p.click("#closeMeasure");
     await p.click("#approve");await p.waitForSelector("#savePrint");
     assert(await p.locator("#export").isHidden());
     assert.match(await p.innerText("#printNext"),/filename for each part/);

@@ -815,24 +815,10 @@ $("projection").onclick = () => {
 canvas.oncontextmenu = (e) => e.preventDefault();
 canvas.onpointerdown = (e) => {
   if (drag || e.button > 2) return;
-  if (measuring && mesh?.visible && !busy && e.button === 0) {
-    if ($("axis").selectedIndex) return msg("Turn off Section before measuring");
-    const p = hit(e, mesh, camera)?.point;
-    if (!p) return;
-    points.push(p);
-    $("distance").textContent = "Select second point";
-    if (points.length === 2) {
-      line = new T.Line(
-        new T.BufferGeometry().setFromPoints(points),
-        new T.LineBasicMaterial({ color: 0xff352d, depthTest: false }),
-      );
-      line.renderOrder = 10;
-      scene.add(line);
-      $("distance").textContent = points[0].distanceTo(p).toFixed(2) + " mm · " +
-        p.clone().sub(points[0]).toArray().map((n,i)=>"XYZ"[i]+" "+Math.abs(n).toFixed(2)).join(" / ");
-      measuring = false;
-      draw();
-    }
+  if (measuring && e.button === 0 && !e.shiftKey) {
+    if(!canMeasure())return $("measureInstruction").textContent="Wait for a finished model. Turn off Section and Diff.";
+    const p=hit(e,mesh,camera)?.point;
+    if(p)recordMeasurePoint(p);
     return;
   }
   stopRefining();
@@ -892,24 +878,88 @@ canvas.onwheel = (e) => {
   zoom = Math.max(0.08, Math.min(35, zoom * Math.exp(-e.deltaY * 0.0015)));
   draw();
 };
-function clearMeasure() {
-  if (line) {
-    scene.remove(line);
-    line.geometry.dispose();
-    line.material.dispose();
-    line = null;
-  }
-  points = [];
-  measuring = false;
-  $("distance").textContent = "";
+let measureDots=null,measureResult=null;
+const measureLabels={distance:"Distance",angle:"Angle",circle:"Circle diameter"};
+function canMeasure(){
+ return !!mesh?.visible&&!busy&&!difference&&!mesh.userData.draft&&!mesh.userData.diff&&
+    mesh.geometry===previousFull&&JSON.stringify(params)===fullValues&&!$("axis").selectedIndex;
 }
-$("measure").onclick = () => {
-  let start = !measuring;
-  clearMeasure();
-  measuring = start;
-  draw();
-  if (start) $("distance").textContent = "Select first point";
-};
+function dropMeasureObject(obj){if(obj){scene.remove(obj);obj.geometry.dispose();obj.material.dispose();}}
+function clearMeasure(close=true){
+ dropMeasureObject(line);dropMeasureObject(measureDots);line=measureDots=null;
+ points=[];measuring=false;measureResult=null;
+ $("distance").textContent="";$("measureComponents").textContent="";$("keepMeasurement").disabled=true;
+ if(close){$("measurePanel").hidden=true;$("measureQuick").setAttribute("aria-pressed","false");}
+}
+function measureGeometry(mode,p){
+ if(mode==="distance"&&p.length===2){
+   const delta=p[1].clone().sub(p[0]);
+   if(delta.length()<1e-6)return null;
+   return {value:delta.length(),unit:"mm",axes:delta.toArray().map(Math.abs),segments:p};
+ }
+ if(p.length!==3)return null;
+ const u=p[0].clone().sub(p[1]),v=p[2].clone().sub(p[1]);
+ if(u.length()<1e-6||v.length()<1e-6||p[0].distanceTo(p[2])<1e-6)return null;
+ if(mode==="angle")return {value:u.angleTo(v)*180/Math.PI,unit:"°",segments:p};
+ if(mode!=="circle")return null;
+ const cross=u.clone().cross(v),n2=cross.lengthSq();
+ // Reject nearly collinear selections. An arbitrary rim on the triangle mesh is only an estimate.
+ if(n2<.0003*u.lengthSq()*v.lengthSq())return null;
+ const center=p[1].clone().add(v.clone().cross(cross).multiplyScalar(u.lengthSq()).add(cross.clone().cross(u).multiplyScalar(v.lengthSq())).multiplyScalar(.5/n2));
+ const radius=center.distanceTo(p[1]);
+ if(!Number.isFinite(radius)||radius<1e-6)return null;
+ const a=p[1].clone().sub(center).normalize(),b=cross.clone().normalize().cross(a);
+ const segments=Array.from({length:65},(_,i)=>{
+   const theta=i*2*Math.PI/64;
+   return center.clone().addScaledVector(a,radius*Math.cos(theta)).addScaledVector(b,radius*Math.sin(theta));
+ });
+ return {value:2*radius,unit:"mm",segments};
+}
+function measureInstructions(){
+ const mode=$("measureMode").value;
+ if(mode==="angle")return ["Select the first arm.","Select the angle vertex.","Select the second arm."];
+ if(mode==="circle")return ["Select three points on the same circular rim.","Select another point on the rim.","Select a third well-spaced point."];
+ return ["Select first point","Select second point"];
+}
+function showMeasureDots(){
+ dropMeasureObject(measureDots);
+ measureDots=new T.Points(new T.BufferGeometry().setFromPoints(points),new T.PointsMaterial({color:0xff6b58,size:9,sizeAttenuation:false,depthTest:false,depthWrite:false}));
+ measureDots.renderOrder=12;scene.add(measureDots);
+}
+function recordMeasurePoint(p){
+ if(!measuring||!canMeasure())return;
+ points.push(p.clone());showMeasureDots();
+ const mode=$("measureMode").value,need=mode==="distance"?2:3;
+ if(points.length<need){$("measureInstruction").textContent=measureInstructions()[points.length];draw();return;}
+ const result=measureGeometry(mode,points);
+ if(!result){
+   clearMeasure(false);measuring=true;
+   $("measureInstruction").textContent="Points are too close or unsuitable. Select again.";draw();return;
+ }
+ line=new T.Line(new T.BufferGeometry().setFromPoints(result.segments),new T.LineBasicMaterial({color:0xff5945,depthTest:false,depthWrite:false}));
+ line.renderOrder=11;scene.add(line);
+ const value=result.value.toFixed(2)+(result.unit==="°"?"°":" mm");
+ measureResult={value,mode,version:selectedRev,variant:$("variant").value||"",parts:parts.filter(p=>p.checked).map(p=>p.value),
+   parameters:JSON.stringify(snapshot()).slice(0,320),created:Date.now()};
+ $("distance").textContent=value;
+ $("measureComponents").textContent=result.axes?result.axes.map((n,i)=>"XYZ"[i]+" "+n.toFixed(2)+" mm").join(" · "):mode==="circle"?"Three-point estimate · not automatic feature recognition.":"Angle at the second point.";
+ measuring=false;
+ $("measureInstruction").textContent="Measurement ready. Orbit, save it or start over.";
+ $("keepMeasurement").disabled=false;style();
+}
+function startMeasure(){
+ if(!canMeasure()){msg("Wait for a finished model. Turn off Section and Diff.");return;}
+ cancelTests();stopMotion?.();pickMode=false;pointButtons();
+ $("tools").hidden=true;$("source").hidden=true;
+ clearMeasure(false);measuring=true;$("measurePanel").hidden=false;$("measureQuick").setAttribute("aria-pressed","true");
+ $("measureInstruction").textContent=measureInstructions()[0];style();
+}
+function toggleMeasure(){if($("measurePanel").hidden)startMeasure();else{clearMeasure();style();}}
+$("measure").onclick=$("measureQuick").onclick=toggleMeasure;
+$("closeMeasure").onclick=()=>{clearMeasure();style();};
+$("measureMode").onchange=$("measureAgain").onclick=startMeasure;
+$("measureLibraryView").onclick=()=>openMeasurementLibrary("model");
+$("keepMeasurement").onclick=()=>{if(measureResult&&canMeasure())openMeasurementLibrary("model",{model:{...measureResult}});};
 // Model-space grain stays attached while orbiting. Derivative filtering
 // fades detail below pixel size. Nothing here changes the exported triangles.
 // Linear HDR studio. Three prefilters the equirectangular map into roughness
@@ -1531,7 +1581,7 @@ function style() {
   m.envMapIntensity*=.35+.65*support;
   draw();
 }
-$("tools").oninput = () => { stopMotion?.(); style(); };
+$("tools").oninput = () => { stopMotion?.(); if($("axis").selectedIndex&&!$("measurePanel").hidden)clearMeasure(); style(); };
 const timings = new Map();
 let pulse, current;
 function updateProgress() {
@@ -2458,6 +2508,7 @@ function preview(draft = false, detail) {
   }
   cancelTests();
   stopMotion?.();
+  clearMeasure();
   if (draft) sliderGesture = true;
   feedback(draft ? "Previewing" : "Rendering", detail || "Model");
   if (!draft || JSON.stringify(params)===fullValues) hideInk();
@@ -2637,7 +2688,7 @@ $("undo").onclick = () => travel(past, future);
 $("redo").onclick = () => travel(future, past);
 document.addEventListener("keydown", e => {
   if($("startup").open)return;
-  if (e.key === "Escape" && measuring) { clearMeasure(); draw(); return; }
+  if (e.key === "Escape" && !$("measurePanel").hidden && !$("measurementLibrary").open) { clearMeasure(); style(); return; }
   if (!e.ctrlKey || e.altKey || e.target.matches("textarea,input:not([type]),input[type=text],input[type=number]")) return;
   const k = e.key.toLowerCase();
   if (k === "z" || k === "y") {
@@ -3023,6 +3074,8 @@ async function load(route,options={}){
     }
     project = await api(route,options);
     opening.doc=project;
+    clearMeasure();
+    if($("measurementLibrary").open)$("measurementLibrary").close();
     sessionSignature="";$("sessionStatus").textContent="";
     if(first){
       Locale.init(project.locale,mode=>api("locale",{mode}));
@@ -3316,6 +3369,7 @@ function pointButtons(){
 }
 function resetMark(){anchor=null;extraPoints=[];pickMode=false;pointButtons();}
 $("pickPoint").onclick=()=>{
+ if(!$("measurePanel").hidden){clearMeasure();style();}
  pickMode=!pickMode;
  if(pickMode)stopMotion?.();
  pointButtons();
@@ -3532,7 +3586,7 @@ $("inspectSend").onclick=async()=>{
   if(!data.message)add(root,"p","Describe a change before sending.");
   section("Your message",data.message);
   section("Base version",data.parent?"V"+data.parent:Locale.translate("Original"));
-  section("Brief",w.brief);section("Project notes",w.notes);section("Summary",w.summary);
+  section("Brief",w.brief);section("Project notes",w.notes);section("Reference measurements",w.measurements?.length?w.measurements:undefined);section("Summary",w.summary);
   if(w.details?.length)section("Dimensions and assumptions",w.details);
   if(w.answers?.length)section("Checklist",w.answers);
   section("Marked points (mm)",data.points.length?data.points:"—");
@@ -3876,6 +3930,8 @@ async function reviewVideo(id,data){
    saving=saving.then(()=>projectEpoch===photoEpoch&&api("lab-review",{id,data})).catch(e=>status.textContent=e.message);
  }
  text.value=stored.text||"";brief.value=stored.brief||"";
+ let measurementField=text;
+ text.onfocus=()=>{measurementField=text;};brief.onfocus=()=>{measurementField=brief;};
  text.oninput=brief.oninput=()=>{save();update();};
  const preview=i=>$("videoStill").src=data.frames[i].image;
  const buttons=$("videoFrames");buttons.replaceChildren();
@@ -3886,6 +3942,7 @@ async function reviewVideo(id,data){
    brief.disabled=buttons.inert=drafting;
    $("draftBrief").disabled=!!activity||selected.size>24||!text.value.trim();
    $("copyTranscript").disabled=!!activity||!text.value.trim();
+   $("videoMeasurement").disabled=!!activity;
    $("useBrief").disabled=drafting||!brief.value.trim();
    $("useBrief").classList.toggle("primary",!!brief.value.trim());
    $("draftBrief").classList.toggle("primary",!brief.value.trim());
@@ -3908,6 +3965,14 @@ async function reviewVideo(id,data){
   preview(i);buttons.children[i].scrollIntoView({block:"nearest",inline:"center"});
  };
  $("exitVideo").onclick=()=>dialog.close();
+ $("videoMeasurement").onclick=()=>{
+   const field=measurementField;
+   const selectedText=field.value.slice(field.selectionStart,field.selectionEnd).trim();
+   if(!selectedText){status.textContent="Select a measurement in the transcript or instructions first.";return;}
+   const lineStart=field.value.lastIndexOf("\n",field.selectionStart-1)+1;
+   const time=field.value.slice(lineStart,field.selectionStart).match(/\[([\d.]+)s\]/)||selectedText.match(/\[([\d.]+)s\]/);
+   openMeasurementLibrary("reference",{value:selectedText.slice(0,160),origin:Locale.translate("Video transcript / instructions")+(time?" · "+time[1]+" s":""),kind:"estimated",include:false});
+ };
  $("copyTranscript").onclick=()=>{
    if(!text.value.trim()){status.textContent="Enter a transcript first.";text.focus();return;}
    if(brief.value.trim()&&!confirm(Locale.translate("Replace the current instructions with the transcript?")))return;

@@ -1,6 +1,72 @@
 "use strict";
 window.Locale=(()=>{
-const sv=Object.fromEntries(`Search projects|Sök projekt
+const sv=Object.fromEntries(`Measure the displayed model|Mät modellen som visas
+Measure model|Mät modell
+Measure|Mät
+Remove|Ta bort
+Type|Typ
+Edit|Redigera
+Model measurement|Modellmätning
+Close measurement|Stäng mätning
+Measurement type|Mättyp
+Distance · 2 points|Avstånd · 2 punkter
+Angle · 3 points|Vinkel · 3 punkter
+Circle diameter · 3 points|Cirkeldiameter · 3 punkter
+Distance|Avstånd
+Angle|Vinkel
+Circle diameter|Cirkeldiameter
+Measures the STL surface, not the original analytic CAD geometry. Shift + left drag to orbit while selecting.|Mäter STL-ytan, inte den analytiska CAD-geometrin. Skift + vänsterdrag för att rotera under mätningen.
+Start over|Börja om
+Save measurement|Spara mått
+Library|Bibliotek
+Measurement library|Måttbibliotek
+Reference measurements|Referensmått
+Measurement sources|Måttkällor
+Reference measurements can be included in Codex requests. Model measurements are local snapshots, not design requirements.|Referensmått kan inkluderas i begäran till Codex. Modellmått är lokala ögonblicksbilder, inte konstruktionskrav.
+Model snapshots|Modellmått
+Model snapshot|Modellmått vid mättillfället
+Snapshot parameters|Parametrar vid mätningen
+Add reference|Lägg till referensmått
+Add confirmed checklist|Lägg till bekräftade checklistemått
+Value with units|Värde med enhet
+Name|Namn
+Source or note (optional)|Källa eller anteckning (valfritt)
+Include in Codex requests|Inkludera i begäran till Codex
+Included|Inkluderade
+Save selected text as measurement|Spara markerad text som mått
+No reference measurements yet.|Inga referensmått än.
+No saved model measurements yet. Measure in the viewport to add one.|Inga sparade modellmått. Mät i 3D-vyn för att lägga till ett.
+Remove this saved measurement?|Ta bort det sparade måttet?
+Measurement removed.|Måttet har tagits bort.
+Edit measurement|Redigera mått
+Save model snapshot|Spara modellmått
+Measurement library is full. Remove an entry first.|Måttbiblioteket är fullt. Ta bort ett mått först.
+Enter a name and a value with units.|Ange ett namn och ett värde med enhet.
+Saving measurements…|Sparar mått…
+Measurement saved.|Måttet sparat.
+Measurements not saved|Måtten kunde inte sparas
+Measurements added|Mått tillagda
+No new measurements to add.|Inga nya mått att lägga till.
+Confirmed checklist|Bekräftad checklista
+Wait for a finished model. Turn off Section and Diff.|Vänta på färdig modell. Stäng av snitt och jämförelseläge.
+Select the first arm.|Välj första vinkelbenet.
+Select the angle vertex.|Välj vinkelns hörn.
+Select the second arm.|Välj andra vinkelbenet.
+Select three points on the same circular rim.|Välj tre punkter på samma cirkulära kant.
+Select another point on the rim.|Välj en andra punkt på kanten.
+Select a third well-spaced point.|Välj en tredje punkt med bra avstånd.
+Points are too close or unsuitable. Select again.|Punkterna ligger för nära eller är olämpliga. Välj igen.
+Three-point estimate · not automatic feature recognition.|Trepunktsuppskattning · inte automatisk identifiering.
+Angle at the second point.|Vinkeln vid den andra punkten.
+Measurement ready. Orbit, save it or start over.|Mått klart. Rotera modellen, spara måttet eller börja om.
+Select a measurement in the transcript or instructions first.|Markera ett mått i transkriptionen eller instruktionerna först.
+Video transcript / instructions|Videotranskription / instruktioner
+e.g. Overall width|t.ex. Total bredd
+e.g. 32.5 mm|t.ex. 32,5 mm
+e.g. Caliper, video timestamp or drawing|t.ex. Skjutmått, tidskod eller ritning
+Analyze sends your brief, notes, included reference measurements and selected photos to Codex. You’ll review the questions before a model is created.|Beskrivning, anteckningar, inkluderade referensmått och valda foton skickas till Codex. Frågorna granskas innan modellen skapas.
+Add a brief, notes, measurements or a checked photo first.|Lägg till en beskrivning, anteckningar, mått eller ett valt foto först.
+Search projects|Sök projekt
 Archived only|Endast arkiverade
 No matching projects.|Inga matchande projekt.
 Manage projects|Hantera projekt
