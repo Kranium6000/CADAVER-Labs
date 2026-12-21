@@ -140,11 +140,17 @@ const fs=require("fs"), assert=require("node:assert/strict");
       }
       if(before.some((v,i)=>sample.attributes.position.array[i]!==v))throw Error("Geometry changed");
       if(sample.attributes.normal.array.some(x=>x!==0&&Math.abs(x)!==1))throw Error("Sharp cube rounded");
-      const cylinder=new T.CylinderGeometry(8,8,12,32,1,true).toNonIndexed();
+      const cylinder=new T.CylinderGeometry(8,8,12,32,1,false).toNonIndexed();
       for(const [i,x] of cylinder.attributes.position.array.entries())if(Math.abs(x)<1e-9)cylinder.attributes.position.array[i]=0;
       cylinder.computeVertexNormals();prepareBevel(cylinder);
       const n=cylinder.attributes.normal,p=cylinder.attributes.position;
       for(let j=0;j<n.count;j++){
+        if(Math.abs(n.getY(j))>.99)continue;
+        // Both caps must influence every side triangle, including the
+        // vertex opposite the explicit bevel. A diagonal must not show.
+        const {edgeMM,edgeTilt}=cylinder.attributes;
+        const distances=[0,1,2].filter(k=>edgeTilt.array[3*j+k]===127).map(k=>edgeMM.array[3*j+k]).sort((a,b)=>a-b);
+        if(distances.length!==2||distances[0]>.0001||Math.abs(distances[1]-12)>.0001)throw Error("Rim gap "+j+" "+distances);
         if((p.getX(j)*n.getX(j)+p.getZ(j)*n.getZ(j))/8<.9999)throw Error("Facet band on cylinder");
       }
       cylinder.dispose();
@@ -274,10 +280,31 @@ const fs=require("fs"), assert=require("node:assert/strict");
     });
     const carvedView=await p.locator("#view").screenshot();
     assert(!polishedView.equals(carvedView),"Carving has no visible effect");
+    const rimPose=await p.evaluate(()=>{
+      const previous=[zoom,yaw,pitch,...target.toArray()];
+      zoom=35;yaw=Math.PI/4;pitch=.47;target.set(56.25,-35.25,30);draw();
+      return previous;
+    });
+    await p.evaluate(()=>{
+      // Reproduce the old shader input by disabling tip-only channels.
+      const {edgeMM,edgeTilt}=mesh.geometry.attributes;
+      window.savedTilt=edgeTilt.array.slice();
+      for(let j=0;j<edgeTilt.count*3;j+=9)for(let k=0;k<3;k++){
+        if(edgeMM.array[j+4*k]===0)for(let n=0;n<3;n++)edgeTilt.array[j+3*n+k]=0;
+      }
+      edgeTilt.needsUpdate=true;draw();
+    });
+    const oldRim=await p.locator("#view").screenshot();
+    await p.evaluate(()=>{
+      const tilt=mesh.geometry.attributes.edgeTilt;
+      tilt.array.set(window.savedTilt);delete window.savedTilt;tilt.needsUpdate=true;draw();
+    });
+    const rimView=await p.locator("#view").screenshot();
+    await p.evaluate(([z,y,t,...point])=>{zoom=z;yaw=y;pitch=t;target.fromArray(point);draw();},rimPose);
     const comparison=await browser.newPage();
-    await comparison.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*2})));
+    await comparison.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*4})));
     await comparison.setContent('<style>body{margin:0}img{display:block}</style>'+
-      [polishedView,carvedView].map(b=>'<img src="data:image/png;base64,'+b.toString("base64")+'">').join(""));
+      [polishedView,carvedView,oldRim,rimView].map(b=>'<img src="data:image/png;base64,'+b.toString("base64")+'">').join(""));
     await comparison.locator("body").screenshot({path:"Frizz.png"});
     await comparison.close();
     await p.evaluate(()=>{zoom=1.1;box.getCenter(target);draw();});

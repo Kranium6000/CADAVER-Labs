@@ -1,1 +1,1 @@
-Settings now docks next to an interactive viewport for Appearance and Motion. Rotate and zoom while editing. Contact shadows stay active during orbit. Smoother curved shading, directional studio lighting and geometry-aware carving improve the preview without changing exports.
+Fix triangular gaps in preview bevels around rounded rims. Continue the highlight across smooth triangle fans without modifying the exported geometry.

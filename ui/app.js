@@ -1096,7 +1096,7 @@ function boneSurface(shader){
     #include <opaque_fragment>`);
 }
 // Exact STL edge adjacency, stored once on each full-resolution preview.
-// The three interpolated altitudes give surface distance to each triangle edge.
+// Three interpolated distances cover each triangle and its incident rims.
 function prepareBevel(g){
   const pos=g.attributes.position.array,norm=g.attributes.normal.array;
   const count=pos.length/3,dist=new Float32Array(pos.length),weights=new Int8Array(pos.length);
@@ -1166,9 +1166,54 @@ function prepareBevel(g){
       }
     }
   }
+  // A diagonal through a strip splits each rim between two triangles.
+  // Collect the inward gradients at both ends of each real bevel, within
+  // the smooth fan only. Do not extend through a turn or a sign change.
+  const sums=new Float32Array(pos.length),rim=new Int8Array(count);
+  for(let i=0;i<count;i+=3){
+    for(let k=0;k<3;k++){
+      const tilt=weights[i*3+k];
+      if(!tilt)continue;
+      const u=i+(k+1)%3,v=i+(k+2)%3;
+      a.fromArray(pos,u*3);
+      b.fromArray(pos,v*3).sub(a).normalize();
+      c.fromArray(pos,(i+k)*3).sub(a);
+      c.addScaledVector(b,-c.dot(b)).normalize();
+      for(const vertex of [u,v]){
+        const r=cornerRoot(vertex);
+        na.fromArray(sums,r*3);
+        if(rim[r]&&(rim[r]*tilt<0||na.dot(c)<.94)){rim[r]=-128;continue;}
+        rim[r]=tilt;
+        na.add(c).normalize().toArray(sums,r*3);
+      }
+    }
+  }
+  // An isolated tip on the rim needs the same distance field even when
+  // neither of its two sides is sharp. Reuse an unused shader channel.
+  for(let i=0;i<count;i+=3){
+    const j=i*3,mask=(weights[j]?1:0)|(weights[j+1]?2:0)|(weights[j+2]?4:0);
+    for(let k=0;k<3;k++){
+      if(mask && mask!==(1<<k))continue;
+      const r=cornerRoot(i+k),tilt=rim[r];
+      if(!tilt||tilt===-128)continue;
+      const u=(k+1)%3,v=(k+2)%3,col=mask?u:k;
+      a.fromArray(pos,j+3*k);
+      b.fromArray(pos,j+3*u).sub(a);
+      c.fromArray(pos,j+3*v).sub(a);
+      na.fromArray(sums,3*r);
+      nb.fromArray(norm,j);
+      na.addScaledVector(nb,-na.dot(nb)).normalize();
+      const du=b.dot(na),dv=c.dot(na);
+      if(du<-.00001||dv<-.00001||Math.max(du,dv)<.00001)continue;
+      dist[j+3*u+col]=Math.max(0,du);
+      dist[j+3*v+col]=Math.max(0,dv);
+      weights[j+col]=weights[j+3+col]=weights[j+6+col]=tilt;
+    }
+  }
+  sums.fill(0);
   // Corner-angle weighting keeps long, skinny STL triangles from biasing
   // highlights. Area / boundary length distinguishes lettering from panels.
-  const sums=new Float32Array(pos.length),areas=new Float64Array(count/3),perimeters=new Float64Array(count/3);
+  const areas=new Float64Array(count/3),perimeters=new Float64Array(count/3);
   for(let i=0;i<count;i+=3){
     for(let k=0;k<3;k++){
       const index=i+k,j=index*3,r=cornerRoot(index)*3;
