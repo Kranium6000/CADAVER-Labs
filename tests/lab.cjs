@@ -17,7 +17,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
       if(key==="portrait.png") return route.fulfill({contentType:"image/png",body:ico.subarray(ico.readUInt32LE(18),ico.readUInt32LE(18)+ico.readUInt32LE(14))});
       if(key==="lab-logout"){connected=false;return route.fulfill({json:{}});}
       if(key==="lab-status")return route.fulfill({json:{connected}});
-      if(key==="init") return route.fulfill({json:{id:"test",projects:[{id:"test",name:"Sample"}],name:"Tray",code,variants:{}}});
+      if(key==="init") return route.fulfill({json:{id:"test",effects:{labs:{contactAO:"0",progressive:false}},projects:[{id:"test",name:"Sample"}],name:"Tray",code,variants:{}}});
       if(key==="thumbnail"){thumbnail=r.postDataJSON().image;return route.fulfill({json:{}});}
       if(key==="lab-photos") return route.fulfill({json:[]});
       if(key==="lab-history") return route.fulfill({json:rows});
@@ -93,6 +93,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
       if(!floorShader.fragmentShader.includes("gl_FragColor.a+="))throw Error("Missing floor alpha dither");
       const solid={uniforms:{...T.ShaderLib.standard.uniforms},vertexShader:T.ShaderLib.standard.vertexShader,fragmentShader:T.ShaderLib.standard.fragmentShader};
       boneSurface(solid);
+      if(!solid.fragmentShader.includes("studioSpin * reflectVec"))throw Error("Studio reflection not linked");
       for(const token of ["dot(depthSlope,delta)","gl_FragColor.rgb+=","float growth="])
         if(!solid.fragmentShader.includes(token))throw Error("Missing shader stage "+token);
       if(solid.fragmentShader.includes("gl_FragColor.a+="))throw Error("Solid opacity changed");
@@ -258,7 +259,44 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await comparison.locator("body").screenshot({path:"Frizz.png"});
     await comparison.close();
     await p.evaluate(()=>{zoom=1.1;box.getCenter(target);draw();});
-    await p.screenshot({path:"Bone.png"});
+    const center=await p.locator("#scene").boundingBox();
+    const cx=center.x+center.width/2,cy=center.y+center.height/2;
+    const pose=()=>p.evaluate(()=>[yaw,pitch,zoom,...target.toArray()]);
+    const initialPose=await pose();
+    await p.mouse.move(cx,cy);await p.keyboard.down("Shift");
+    await p.mouse.down({button:"right"});await p.mouse.move(cx+120,cy);await p.mouse.up({button:"right"});
+    await p.keyboard.up("Shift");
+    assert.deepEqual(await pose(),initialPose);
+    await p.evaluate(()=>{
+      if(preferences().studioAngle!=="66"||studioSpin.value.elements[0]>.6)throw Error("Studio drag");
+      if(lightEntries.get(mesh.geometry).dir.distanceTo(rimLight.position.clone().normalize())>.0001)throw Error("Rim axis");
+    });
+    await p.mouse.down({button:"right"});await p.mouse.move(cx+90,cy+20);await p.mouse.up({button:"right"});
+    assert.notDeepEqual(await pose(),initialPose);
+    await p.evaluate(()=>{
+      if($("studioAngle").value!=="66")throw Error("Pan rotated lights");
+      box.getCenter(target);$("studioAngle").value=0;applyView();
+    });
+    const directView=await p.locator("#view").screenshot();
+    await p.evaluate(()=>{
+      $("contactAO").value=64;$("progressive").checked=true;applyView();
+      const last=settlePass.epoch;draw();refineView(last);
+      if(settlePass.count)throw Error("Old sample used after camera changed");
+    });
+    await p.waitForFunction(()=>settlePass.count===8,null,{timeout:180000});
+    assert.deepEqual(errors,[]);
+    const stillView=await p.locator("#view").screenshot();
+    assert(!directView.equals(stillView));
+    const review=await browser.newPage();
+    await review.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*2})));
+    await review.setContent('<style>body{margin:0}img{display:block}</style>'+
+      [directView,stillView].map(b=>'<img src="data:image/png;base64,'+b.toString("base64")+'">').join(""));
+    await review.locator("body").screenshot({path:"Bone.png"});
+    await review.close();
+    await p.evaluate(()=>{
+      $("progressive").checked=false;$("contactAO").value=0;applyView();
+      if(settlePass.count||settlePass.targets)throw Error("Refinement remained active");
+    });
     await p.evaluate(()=>{
       zoom=18;
       $("color").value="#8fbccc";$("finish").selectedIndex=2;style();

@@ -99,7 +99,8 @@ const scene = new T.Scene(),
     }
     void main(){
       float alpha=max(.23*lines(10.,1.05),.37*lines(50.,1.25));
-      gl_FragColor=vec4(.73,.74,.77,alpha);
+      gl_FragColor=vec4(.492,.507,.554,alpha);
+      #include <colorspace_fragment>
     }
   `,
     }),
@@ -145,7 +146,7 @@ const shadowKernel=T.ShaderChunk.shadowmap_pars_fragment.replace(
       }
     }
     float spread=clamp(gapSum/max(1.,blockers)*shadowMapSize.x*.065-1.6,0.,15.);
-    float angle=6.2831853*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+    float angle=6.2831853*fract(.618034*samplePhase+52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
     vec2 disk=vec2(cos(angle),sin(angle));
     vec2 origin=floor(sampleCell)+0.5;
     float sumWeight=0.0;
@@ -170,6 +171,11 @@ const shadowKernel=T.ShaderChunk.shadowmap_pars_fragment.replace(
     shadow/=max(sumWeight,0.001);
   #elif defined( SHADOWMAP_TYPE_PCF_SOFT )`);
 function softenShadow(shader){
+  Object.assign(shader.uniforms,{samplePhase,studioSpin});
+  const env=T.ShaderChunk.envmap_physical_pars_fragment.replace(
+    /textureCubeUV\(\s*envMap,\s*(worldNormal|reflectVec)\s*,/g,"textureCubeUV( envMap, studioSpin * $1,");
+  shader.fragmentShader="uniform mat3 studioSpin; uniform float samplePhase;\n"+
+    shader.fragmentShader.replace("#include <envmap_physical_pars_fragment>",env);
   shader.fragmentShader=shader.fragmentShader.replace("#include <shadowmap_pars_fragment>",shadowKernel);
   // One monochrome quantisation step in display space, stationary between frames.
   const noise="(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)";
@@ -349,10 +355,156 @@ function detailLayer() {
   }
 }
 
+// Accumulate only while idle. No previous camera pose survives a draw().
+const settlePass={timer:0,frame:0,count:0,epoch:0,targets:null};
+const samplePhase={value:0},studioSpin={value:new T.Matrix3()};
+function stopRefining(){
+  clearTimeout(settlePass.timer);cancelAnimationFrame(settlePass.frame);
+  settlePass.epoch++;settlePass.count=0;
+}
+function releaseTargets(){
+  const t=settlePass.targets;
+  if(!t)return;
+  for(const item of [t.color,...t.history,t.resolve,t.display,t.quad.geometry])item.dispose();
+  settlePass.targets=null;
+}
+function makeTargets(w,h){
+  const color=new T.WebGLRenderTarget(w,h,{depthTexture:new T.DepthTexture(w,h,T.UnsignedIntType)});
+  const type=renderer.extensions.has("EXT_color_buffer_float")?T.HalfFloatType:T.UnsignedByteType;
+  const history=[0,1].map(()=>new T.WebGLRenderTarget(w,h,{type,depthBuffer:false}));
+  const vertexShader='varying vec2 coord;void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}';
+  const uniforms={currentImage:{value:color.texture},depthImage:{value:color.depthTexture},previousImage:{value:null},
+    invProj:{value:new T.Matrix4()},pixel:{value:new T.Vector2(1/w,1/h)},sampleIndex:{value:0},ao:{value:0}};
+  const resolve=new T.ShaderMaterial({vertexShader,uniforms,depthWrite:false,depthTest:false,fragmentShader:`
+    varying vec2 coord;
+    uniform sampler2D currentImage,depthImage,previousImage;
+    uniform mat4 invProj;
+    uniform vec2 pixel;
+    uniform float sampleIndex,ao;
+    vec3 surface(vec2 p){
+      vec4 q=invProj*vec4(p*2.-1.,texture2D(depthImage,p).x*2.-1.,1.);
+      return q.xyz/q.w;
+    }
+    vec3 closer(vec3 a,vec3 b){return dot(a,a)<dot(b,b)?a:b;}
+    // Integrate the cosine-weighted visible arc between two horizons
+    // in each view-space slice. Reconstruct normals on the nearer side of edges.
+    float visibility(vec3 p){
+      vec3 dx=closer(surface(coord+vec2(pixel.x,0.))-p,p-surface(coord-vec2(pixel.x,0.)));
+      vec3 dy=closer(surface(coord+vec2(0.,pixel.y))-p,p-surface(coord-vec2(0.,pixel.y)));
+      vec3 normalView=cross(dx,dy);
+      if(dot(normalView,normalView)<1.e-18)return 1.;
+      normalView=normalize(normalView);
+      vec3 eye=invProj[3][3]==1.&&invProj[2][3]==0.?vec3(0.,0.,1.):normalize(-p);
+      if(dot(normalView,eye)<0.)normalView=-normalView;
+      float mm=max(1.e-5,min(length(dx),length(dy)));
+      float radius=clamp(4.5/mm,3.,56.);
+      float range=max(4.5,mm*4.);
+      float rng=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+.618034*sampleIndex);
+      float total=0.;
+      for(int s=0;s<3;s++){
+        float angle=(float(s)+rng)*1.04719755;
+        vec2 ray=vec2(cos(angle),sin(angle));
+        vec3 axis=normalize(cross(vec3(ray,0.),eye));
+        vec3 along=cross(eye,axis);
+        vec3 projN=normalView-axis*dot(normalView,axis);
+        float len=length(projN);
+        if(len<.0001)continue;
+        float n=atan(dot(projN,along),max(.0001,dot(projN,eye)));
+        float cn=cos(n),sn=sin(n);
+        for(int side=0;side<2;side++){
+          float signRay=side==0?-1.:1.;
+          float horizon=-1.;
+          for(int k=0;k<5;k++){
+            float stride=(float(k)+.3+.64*rng)/5.;
+            vec2 uv=coord+floor(ray*signRay*(1.+stride*stride*radius)+.5)*pixel;
+            if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))continue;
+            vec3 delta=surface(uv)-p;
+            float d=length(delta);
+            float cosH=dot(delta,eye)/max(d,.00001);
+            horizon=max(horizon,mix(cosH,-1.,smoothstep(.2*range,range,d)));
+          }
+          float h=n+clamp(signRay*acos(clamp(horizon,-1.,1.))-n,-1.57079633,1.57079633);
+          total+=len*.25*(cn+2.*h*sn-cos(2.*h-n));
+        }
+      }
+      return clamp(total/3.,0.,1.);
+    }
+    void main(){
+      vec4 c=texture2D(currentImage,coord);
+      if(ao>0. && texture2D(depthImage,coord).x<.999999){
+        float occ=max(0.,.965-visibility(surface(coord)));
+        c.rgb*=1.-ao*.82*occ;
+      }
+      gl_FragColor=sampleIndex==0.?c:mix(texture2D(previousImage,coord),c,1./(1.+sampleIndex));
+    }`});
+  const display=new T.ShaderMaterial({vertexShader,depthTest:false,depthWrite:false,
+    uniforms:{imageBuffer:{value:null}},fragmentShader:`
+      varying vec2 coord;
+      uniform sampler2D imageBuffer;
+      void main(){
+        vec4 c=texture2D(imageBuffer,coord);
+        gl_FragColor=vec4(c.rgb/max(c.a,.00001),c.a);
+        #include <colorspace_fragment>
+        gl_FragColor.rgb*=c.a;
+      }`});
+  const quad=new T.Mesh(new T.PlaneGeometry(2,2),resolve);
+  quad.frustumCulled=false;
+  return {color,history,resolve,display,quad,uniforms};
+}
+const jitter=[[-.375,.125],[.375,-.125],[.125,.375],[-.125,-.375],[-.4375,-.3125],[.4375,.3125],[-.1875,.4375],[.1875,-.4375]];
+function refineView(epoch){
+  if(epoch!==settlePass.epoch||drag||stopMotion||!mesh?.visible||document.hidden||!view.clientWidth)return;
+  const w=canvas.width,h=canvas.height;
+  if(settlePass.targets?.color.width!==w||settlePass.targets?.color.height!==h)releaseTargets();
+  const t=settlePass.targets??=makeTargets(w,h);
+  const i=settlePass.count,limit=$("progressive").checked?jitter.length:1;
+  const cam=camera.clone(),offset=limit===1?[0,0]:jitter[i];
+  cam.setViewOffset(w,h,offset[0],offset[1],w,h);
+  const old=renderer.getRenderTarget(),auto=renderer.shadowMap.autoUpdate;
+  try{
+    // Geometry and light are stationary. Reuse the last shadow map.
+    renderer.shadowMap.autoUpdate=false;
+    samplePhase.value=i;
+    renderer.setRenderTarget(t.color);renderer.render(scene,cam);
+    t.uniforms.invProj.value.copy(cam.projectionMatrixInverse);
+    t.uniforms.ao.value=+$("contactAO").value/100;
+    t.uniforms.sampleIndex.value=i;t.uniforms.previousImage.value=t.history[1-i%2].texture;
+    t.quad.material=t.resolve;
+    renderer.setRenderTarget(t.history[i%2]);renderer.render(t.quad,cam);
+    t.display.uniforms.imageBuffer.value=t.history[i%2].texture;
+    t.quad.material=t.display;
+    renderer.setRenderTarget(null);renderer.render(t.quad,cam);
+  }finally{
+    renderer.setRenderTarget(old);renderer.shadowMap.autoUpdate=auto;samplePhase.value=0;
+  }
+  settlePass.count++;
+  if(settlePass.count<limit)settlePass.frame=requestAnimationFrame(()=>refineView(epoch));
+}
+function queueRefinement(){
+  if(!renderer.capabilities.isWebGL2||!mesh?.visible||mesh.userData.draft||mesh.userData.diff||
+    drag||dragGhost||stopMotion||measuring||$("axis").selectedIndex||$("wire").checked||
+    $("ghost").checked||$("over").checked||document.hidden)return;
+  if(!$("progressive").checked&&!+$("contactAO").value){releaseTargets();return;}
+  const epoch=settlePass.epoch;
+  settlePass.timer=setTimeout(()=>{settlePass.frame=requestAnimationFrame(()=>refineView(epoch));},240);
+}
+function studioAngle(){
+  const degrees=+$("studioAngle").value,radians=degrees*Math.PI/180;
+  $("angleValue").textContent=degrees+"°";
+  const z=new V(0,0,1);
+  fill.position.set(-1,2,1.4).applyAxisAngle(z,radians);
+  rimLight.position.set(1,1.6,1).applyAxisAngle(z,radians);
+  studioSpin.value.setFromMatrix4(new T.Matrix4().makeRotationZ(-radians));
+  if(!mesh||!box)return;
+  const span=Math.max(.01,box.getSize(new V()).length());
+  key.position.copy(key.target.position).addScaledVector(new V(-1,-1,2).applyAxisAngle(z,radians),span);
+  if(mesh.material.userData.polishGeometry)lightEntry(mesh.geometry);
+}
 function draw() {
+  stopRefining();
   const w = view.clientWidth,
     h = view.clientHeight;
-  if (!w || !h) return;
+  if (!w || !h) {releaseTargets();return;}
   const ratio = Math.min(2, devicePixelRatio);
   if (
     renderer.getPixelRatio() !== ratio ||
@@ -399,6 +551,7 @@ function draw() {
   updateMark();
   renderer.render(scene, camera);
   cr.render(cs, cc);
+  queueRefinement();
 }
 new ResizeObserver(draw).observe(view);
 function hit(e, obj, cam) {
@@ -462,11 +615,13 @@ canvas.onpointerdown = (e) => {
     }
     return;
   }
+  stopRefining();
   canvas.setPointerCapture(e.pointerId);
   // pointermove.button is normally -1. Keep the original gesture until release.
   drag = {
     id: e.pointerId,
     button: e.button,
+    lighting:e.button===2&&e.shiftKey,startAngle:+$("studioAngle").value,startX:e.clientX,
     clientX: e.clientX,
     clientY: e.clientY,
   };
@@ -475,16 +630,26 @@ canvas.onpointerup =
   canvas.onpointercancel =
   canvas.onlostpointercapture =
     (e) => {
-      if (drag?.id === e.pointerId) drag = null;
+      if (drag?.id !== e.pointerId)return;
+      if(drag.lighting)storeEffects();
+      drag=null;stopRefining();queueRefinement();
     };
 window.addEventListener("blur", () => {
+  if(drag?.lighting)storeEffects();
   drag = null;
+});
+document.addEventListener("visibilitychange",()=>{
+  if(document.hidden)stopRefining();else draw();
 });
 canvas.onpointermove = (e) => {
   if (drag?.id !== e.pointerId) return;
   let dx = e.clientX - drag.clientX,
     dy = e.clientY - drag.clientY;
-  if (drag.button === 0) {
+  if(drag.lighting){
+    const value=Math.round(drag.startAngle+(e.clientX-drag.startX)*.55);
+    $("studioAngle").value=((value%360+540)%360)-180;
+    studioAngle();
+  } else if (drag.button === 0) {
     yaw -= dx * 0.009;
     pitch = Math.max(-1.57, Math.min(1.57, pitch + dy * 0.009));
   } else {
@@ -629,9 +794,10 @@ const boneLighting=T.ShaderChunk.lights_fragment_begin.replace(
 // counts toward the path, so disconnected shells err on the darker side.
 const lightEntries=new WeakMap();
 function lightEntry(g,direction=rimLight.position){
-  if(lightEntries.has(g))return lightEntries.get(g);
+  const cached=lightEntries.get(g);
+  if(cached&&cached.dir.distanceToSquared(direction.clone().normalize())<1.e-12)return cached;
   const size=Math.min(1536,renderer.capabilities.maxTextureSize);
-  const depth=new T.WebGLRenderTarget(size,size,{minFilter:T.NearestFilter,magFilter:T.NearestFilter});
+  const depth=cached?.depth??new T.WebGLRenderTarget(size,size,{minFilter:T.NearestFilter,magFilter:T.NearestFilter});
   const span=Math.max(.01,g.boundingBox.getSize(new V()).length())*1.04;
   const center=g.boundingBox.getCenter(new V()),dir=direction.clone().normalize();
   const camera=new T.OrthographicCamera(-span/2,span/2,span/2,-span/2,span*.5,span*1.5);
@@ -646,6 +812,9 @@ function lightEntry(g,direction=rimLight.position){
     renderer.render(scene,camera);
   }finally{
     renderer.setRenderTarget(previous);renderer.setClearColor(clear,alpha);mat.dispose();
+  }
+  if(cached){
+    cached.projection.copy(projection);cached.dir.copy(dir);return cached;
   }
   const entry={depth,projection,span,dir};
   lightEntries.set(g,entry);
@@ -674,8 +843,8 @@ function polishedBone(shader){
     uniform vec3 rimAxis;
     // Sample a finite light footprint in millimetres. Compute attenuation
     // before averaging so a distant divider cannot black out an entire tap group.
-    vec3 rimTransmission(vec3 q,vec3 planeNormal){
-      float a=6.2831853*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+    vec3 rimTransmission(vec3 q,vec3 planeNormal,float phaseRim){
+      float a=6.2831853*fract(.618034*phaseRim+52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
       vec2 disk=vec2(cos(a),sin(a));
       vec3 sumLight=vec3(0.);
       float sumRim=0.;
@@ -753,7 +922,7 @@ function polishedBone(shader){
       float backFace=max(0.,-dot(normalize(cutNormal),rimAxis));
       if(backFace>.001 && boneScatter>0.){
         vec3 rimN=normalize(mat3(rimProjection)*cutNormal);
-        vec3 transmissionRGB=rimTransmission(shadowPoint,rimN);
+        vec3 transmissionRGB=rimTransmission(shadowPoint,rimN,samplePhase);
         outgoingLight+=diffuseColor.rgb*transmissionRGB*vec3(.56,.46,.36)*
           boneScatter*backFace*(1.-.6*patina);
       }
@@ -924,6 +1093,7 @@ function style() {
   bevelWidth.value=+$("bevel").value;
   $("bevelValue").textContent=bevelWidth.value.toFixed(2)+" mm";
   const bevel=bevelWidth.value>0&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked&&!measuring&&!$("axis").selectedIndex&&!mesh.userData.draft;
+  studioAngle();
   const polished=bone&&$("finish").selectedIndex>=4&&!mesh.userData.draft;
   strokeStrength.value=$("finish").selectedIndex===5 ? +$("carving").value/100 : 0;
   if((bevel||polished)&&!mesh.geometry.attributes.edgeMM)prepareBevel(mesh.geometry);

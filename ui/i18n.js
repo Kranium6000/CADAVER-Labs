@@ -88,6 +88,9 @@ Bone detail|Benstruktur
 Pore depth|Pordjup
 Fibre strength|Fiberstyrka
 Light scattering|Ljusspridning
+Studio angle|Ljusvinkel
+Contact shadows|Kontaktskuggor
+Refine when still|Förfina stillastående bild
 Soft shadows|Mjuka skuggor
 Surface detail and lighting only affect the preview.|Ytstruktur och belysning påverkar bara förhandsvisningen.
 Reset appearance|Återställ utseendet
@@ -279,7 +282,7 @@ Print check|Utskriftskontroll
 Grid · 10 / 50 mm|Rutnät · 10 / 50 mm
 Perspective|Perspektiv
 Orthographic|Ortografisk
-Left drag · Orbit / Right drag · Pan / Wheel · Zoom|Vänsterdrag · Rotera / Högerdrag · Panorera / Hjul · Zooma
+Left drag · Orbit / Right drag · Pan / Wheel · Zoom / Shift + right drag · Light|Vänsterdrag · Rotera / Högerdrag · Panorera / Hjul · Zooma / Skift + högerdrag · Ljus
 Click a face to align|Klicka på en sida för att rikta in vyn
 Measure two points|Mät mellan två punkter
 Select first point|Välj första punkten

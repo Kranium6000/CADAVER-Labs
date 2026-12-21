@@ -649,6 +649,9 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
       <p>Choose the installed .exe once per slicer. After export, Labs opens the last STL. Select the matching printer and check the layers in your slicer.</p>
       <p id="configStatus" role="status"></p></section>
       <section hidden><h3>Appearance</h3><div id="appearance"></div>
+      <label class="setting">Studio angle <output id="angleValue">0°</output><input id="studioAngle" type="range" min="-180" max="180" value="0"></label>
+      <label class="setting">Contact shadows<input id="contactAO" type="range" min="0" max="100" value="64"></label>
+      <label class="setting">Refine when still<input id="progressive" type="checkbox" checked></label>
       <label class="setting">Visual bevel <output id="bevelValue">0.12 mm</output><input id="bevel" type="range" min="0" max=".4" step=".01" value=".12"></label>
       <label class="setting" id="carvingRow" hidden>Carving depth<input id="carving" type="range" min="0" max="100" value="50"></label>
       <label class="setting" id="patinaRow" hidden>Patina in recesses<input id="patina" type="range" min="0" max="100" value="58"></label>
@@ -824,7 +827,7 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
       </div>
       <div id="hint">
         Left drag · Orbit &nbsp; / &nbsp; Right drag · Pan &nbsp; / &nbsp; Wheel
-        · Zoom
+        · Zoom / Shift + right drag · Light
       </div>
     </div>
     <aside><div id="paramNav"><button id="backChat">Ask Codex</button><button class="selected" disabled>Parameters</button></div>
