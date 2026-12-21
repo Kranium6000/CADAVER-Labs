@@ -825,7 +825,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await p.waitForSelector('#projectLoading[open][data-phase="history"]');
     assert.equal(renderCount,0,"Rendered before loading version history");
     releaseHistory();
-    assert.equal((await startedPreview).postDataJSON().code,activeCode);
+    assert.equal((await startedPreview).postDataJSON().code,activeCode.replace(/\r\n?/g,"\n"));
     await p.waitForSelector('#projectLoading[open][data-phase="render"]');
     assert.equal(await p.textContent("#projectLoadName"),"Handle");
     await p.keyboard.press("Escape");
