@@ -135,6 +135,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
       const sample=new T.BoxGeometry(10,10,10).toNonIndexed(),before=sample.attributes.position.array.slice();
       prepareBevel(sample);
       if(creaseLines.get(sample).length)throw Error("Convex cube should have no patina");
+      if(!sample.userData.closedExterior)throw Error("Closed box misclassified");
       const starts=sample.attributes.rimStart.array;
       if(new Set(starts).size!==6||starts.includes(0))throw Error("Cube surface grouping");
       const cubeTree=bevelFields.get(sample).image.data;
@@ -173,6 +174,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
         101,.01,0, 1,0,0, 50,.002,0
       ],3));
       grazing.computeVertexNormals();prepareBevel(grazing);
+      if(grazing.userData.closedExterior)throw Error("Open sheet misclassified");
       const start=grazing.attributes.rimStart.getX(0),tree=bevelFields.get(grazing).image.data;
       if(!start||start!==grazing.attributes.rimStart.getX(6)||tree[4*start+3]!==start+4)
         throw Error("Split grazing surface");
@@ -503,6 +505,8 @@ const fs=require("fs"), assert=require("node:assert/strict");
       // Flat, untextured wall. Compare neighbouring 8px tile means to
       // reject pixel dither but catch low-contrast periodic shadow ramps.
       const views=[image,unoccluded],scores=[];
+      $("finish").value="Polished bone";applyView();
+      const smooth=renderer.domElement.toDataURL();
       $("finish").value="Polished bone";$("bevel").value=.12;
       $("grain").value=0;$("scattering").value=90;$("grid").checked=false;
       zoom=1.98;pitch=.21;ortho=true;
@@ -538,10 +542,10 @@ const fs=require("fs"), assert=require("node:assert/strict");
       console.log("Grazing shadows "+JSON.stringify(scores));
       if(scores.some(([,angle,rms,ledge])=>!(rms<.19&&ledge<.19)))throw Error("Shadow bands "+JSON.stringify(scores));
       ortho=false;
-      return views.map(x=>x.split(",")[1]);
+      return [...views,smooth].map(x=>x.split(",")[1]);
     },fs.readFileSync("rim.stl").toString("base64"));
     const review=await browser.newPage();
-    await review.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*9})));
+    await review.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*10})));
     await review.setContent('<style>body{margin:0}img{display:block}</style>'+
       [directView,stillView,rasterViewShot,...fixture.map(f=>Buffer.from(f,"base64"))].map(b=>'<img src="data:image/png;base64,'+b.toString("base64")+'">').join(""));
     await review.locator("body").screenshot({path:"Bone.png"});

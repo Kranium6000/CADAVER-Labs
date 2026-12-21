@@ -1026,7 +1026,10 @@ function polishedBone(shader){
         float width=.54+.25*h.z;
         float profile=1.-d.x*d.x/(width*width)-d.y*d.y*1.46;
         float cut=max(0.,profile)*(.63+.37*h.x);
-        depthCut=max(depthCut,cut*smoothstep(0.,.16,cut));
+        cut*=smoothstep(0.,.23,cut);
+        // Keep the first derivative continuous where two strokes meet.
+        float overlap=max(.18-abs(depthCut-cut),0.);
+        depthCut=max(depthCut,cut)+overlap*overlap/(4.*.18)*smoothstep(0.,.18,min(depthCut,cut));
       }
       return depthCut;
     }
@@ -1084,7 +1087,7 @@ function polishedBone(shader){
         .27*(detailCut-.34)*(1.-smoothstep(.1,.56,footprint)),fine);
       diffuseColor.rgb*=1.-tool*vec3(.065,.092,.13);
     }
-    float relief=-tool*3.1+bundles`).replace("roughnessFactor=clamp(roughnessFactor+",
+    float relief=-tool*1.85+bundles`).replace("roughnessFactor=clamp(roughnessFactor+",
     "roughnessFactor=clamp(roughnessFactor+.11*tool+.32*patina+.045*cutTone+")
     .replace(".32,.96);",".19,.96);")
     .replace("vec3 high=max(outgoingLight",`
@@ -1199,6 +1202,7 @@ function prepareBevel(g){
     return f;
   }
   const keys=new Map(),edges=new Map(),ids=new Uint32Array(count);
+  let oriented=true,volume6=0;
   for(let i=0;i<count;i++){
     const j=i*3,key=pos[j]+","+pos[j+1]+","+pos[j+2];
     let id=keys.get(key);
@@ -1215,6 +1219,7 @@ function prepareBevel(g){
       const key=lo*count+hi,other=edges.get(key);
       if(other===undefined){edges.set(key,i+k);continue;}
       edges.delete(key);
+      if(ids[other-other%3+(other%3+1)%3]!==ids[v])oriented=false;
       na.fromArray(norm,i*3);nb.fromArray(norm,other*3);
       const cosine=na.dot(nb);
       if(cosine>.94){
@@ -1252,7 +1257,7 @@ function prepareBevel(g){
       b.fromArray(pos,3*(i+(k+1)%3)).sub(a);
       c.fromArray(pos,3*(i+(k+2)%3)).sub(a);
       const cross=na.crossVectors(b,c).length(),angle=Math.atan2(cross,b.dot(c));
-      if(k===0)areas[root(i/3)]+=cross*.5;
+      if(k===0){areas[root(i/3)]+=cross*.5;volume6+=a.dot(na);}
       for(let d=0;d<3;d++)sums[r+d]+=norm[j+d]*angle;
     }
   }
@@ -1276,6 +1281,7 @@ function prepareBevel(g){
   for(let i=0;i<count;i+=3)recess.fill(contact[root(i/3)],i,i+3);
   g.setAttribute("recess",new T.BufferAttribute(recess,1));
   creaseLines.set(g,new Uint32Array(creases));
+  g.userData.closedExterior=oriented&&!edges.size&&volume6>0;
   indexRims(g,pairs,root,ids);
 }
 // Each smooth surface owns an index of finite boundary segments. The two
@@ -1367,6 +1373,7 @@ function bevelShader(shader){
     vec3 surfaceN;
     vec3 surfaceP;
     float surfaceBlend;
+    bool rimMiss=false;
     uniform highp sampler2D rimTree;
     uniform vec2 rimDims;
     varying vec4 rimCoord;
@@ -1415,7 +1422,7 @@ function bevelShader(shader){
       if(total<.0000001||length(sum)<.0000001)return n;
       vec3 m=normalize(sum);
       float disc=mix(u,dot(m,eye),blend);
-      if(signedWidth>0.&&disc<0.)discard;
+      rimMiss=signedWidth>0.&&disc<0.;
       float denom=sqrt(u)+sqrt(max(0.,disc));
       float turn=blend*sqrt(u)/denom;
       travel=signedWidth/total*min(2.,length(cross(n,m))*blend*blend/(denom*denom));
@@ -1438,6 +1445,10 @@ function bevelShader(shader){
     #include <normal_fragment_begin>
     normal=faceDirection*normalize(mat3(viewMatrix)*surfaceN);
     nonPerturbedNormal=normal;
+  `).replace("#include <opaque_fragment>",`
+    // Derivatives of the relief and receiver plane need all lanes.
+    if(rimMiss)discard;
+    #include <opaque_fragment>
   `);
 }
 function bevelBone(shader){boneSurface(shader);bevelShader.call(this,shader);}
@@ -1461,6 +1472,11 @@ function style() {
   if(renderTier>=3&&!mesh.userData.draft&&!mesh.userData.diff&&!mesh.geometry.attributes.rimStart)prepareBevel(mesh.geometry);
   // Zero is a uniform value, not a change of shader program.
   const bevel=bevelFields.has(mesh.geometry)&&renderTier>=3&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked&&!measuring&&!$("axis").selectedIndex&&!mesh.userData.draft;
+  // A rounded silhouette can expose the back of the original sharp
+  // wall. Cull that wall only on outward closed previews. Keep both
+  // sides of open sheets, sections and the original shadow caster.
+  m.side=bevel&&mesh.geometry.userData.closedExterior?T.FrontSide:T.DoubleSide;
+  m.shadowSide=T.DoubleSide;
   if(bevel)bevelMaterials.set(m,bevelFields.get(mesh.geometry));
   if((bevel||bone)&&!mesh.geometry.attributes.boneRest){
     const pos=mesh.geometry.attributes.position;

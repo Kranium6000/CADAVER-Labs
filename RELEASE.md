@@ -1,1 +1,1 @@
-Rebuild preview bevels with a continuous rounded surface. Depth, lighting and bone finish now follow the same profile. Limit rounding on narrow chamfers and test for reversed highlights across the seam. STL exports are unchanged.
+Rebuilt preview bevels with a continuous depth and lighting profile. Hide exposed interior faces at rounded silhouettes of closed solids, preserve two-sided sections, and soften the transitions between carving strokes. No changes to STL geometry.
