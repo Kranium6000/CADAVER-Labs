@@ -475,12 +475,12 @@ const fs=require("fs"), assert=require("node:assert/strict");
       zoom=1.98;pitch=.21;ortho=true;
       for(const back of [false,true]){
         yaw=back?Math.PI:0;target.set(18,back?26:0,26);
-        for(const angle of [0,30,65,112,150,180]){
+        for(const angle of [121,122,133,134,136,137]){
           $("studioAngle").value=angle;applyView();
           views.push(renderer.domElement.toDataURL());
         }
       }
-      yaw=0;target.set(18,0,26);$("studioAngle").value=112;
+      yaw=0;target.set(18,0,26);$("studioAngle").value=134;
       $("softShadows").checked=false;applyView();views.push(renderer.domElement.toDataURL());
       $("scattering").value=0;applyView();views.push(renderer.domElement.toDataURL());
       $("softShadows").checked=true;applyView();views.push(renderer.domElement.toDataURL());
