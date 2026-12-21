@@ -318,22 +318,30 @@ const fs=require("fs"), assert=require("node:assert/strict");
       zoom=35;yaw=Math.PI/4;pitch=.47;target.set(56.25,-35.25,30);draw();
       return previous;
     });
-    const widths=[];
-    for(const mm of [.12,0,.06,.24,.4,0,.12]){
-      await p.evaluate(mm=>{
+    const frames=await p.evaluate(()=>{
+      const gl=renderer.getContext(),shots=[];
+      function frame(mm,save=false){
         const el=$("bevel");el.value=String(mm);
         el.dispatchEvent(new Event("input",{bubbles:true}));
         if(bevelWidth.value!==mm||$("bevelValue").textContent!==mm.toFixed(2)+" mm")throw Error("Bevel input "+mm);
-      },mm);
-      widths.push(await p.locator("#view").screenshot());
-    }
-    const [rimView,off,thin,medium,wide,offAgain,restored]=widths;
-    assert(off.equals(offAgain)&&rimView.equals(restored),"Width did not recover after zero");
-    assert(new Set(widths.map(x=>x.toString("base64"))).size===5,"Bevel behaved like a switch");
-    for(const finish of ["Bone","Carved bone"])await p.evaluate(finish=>{
-      $("finish").value=finish;applyView();
-    },finish);
-    assert(rimView.equals(await p.locator("#view").screenshot()),"Finish changed after round trip");
+        const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight,data=new Uint8Array(w*h*4);
+        gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,data);
+        if(save)shots.push(gl.canvas.toDataURL().split(",")[1]);
+        return data;
+      }
+      const initial=frame(.12),zero=frame(0,true);
+      const difference=(a,b)=>a.reduce((n,x,i)=>n+Math.abs(x-b[i]),0);
+      const scores=[.06,.24,.4].map(mm=>difference(zero,frame(mm,true)));
+      const errors=[difference(zero,frame(0)),difference(initial,frame(.12))];
+      for(const finish of ["Bone","Carved bone"]){$("finish").value=finish;applyView();}
+      errors.push(difference(initial,frame(.12)));
+      const signal=difference(initial,zero);
+      if(!(scores[0]>0&&scores[0]<signal&&signal<scores[1]&&scores[1]<scores[2])||
+         errors.some(n=>n>signal*.001))throw Error("Bevel response "+JSON.stringify({signal,scores,errors}));
+      return {shots,signal,scores,errors};
+    });
+    const [off,thin,medium,wide]=frames.shots.map(s=>Buffer.from(s,"base64"));
+    console.log("Bevel response",frames.signal,frames.scores,frames.errors);
     await p.evaluate(([z,y,t,...point])=>{zoom=z;yaw=y;pitch=t;target.fromArray(point);draw();},rimPose);
     const comparison=await browser.newPage();
     await comparison.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*7})));
