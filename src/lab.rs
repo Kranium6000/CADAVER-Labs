@@ -261,6 +261,17 @@ fn check_scad_words(){
     }
     assert_eq!(external_word("echo(\"a\\\" b\"); import(\"x\");"),Some("import"));
 }
+static HISTORY_LOCK:OnceLock<Mutex<()>>=OnceLock::new();
+fn history_lock()->&'static Mutex<()> { HISTORY_LOCK.get_or_init(||Mutex::new(())) }
+fn append_version(dir:&std::path::Path,row:&mut Value,index:usize)->Result<()> {
+    row["index"]=json!(index);
+    let dst=dir.join(format!("{index:06}.json"));
+    if dst.exists(){return Err("Version already exists".into());}
+    let tmp=dir.join(nonce());
+    fs::write(&tmp,serde_json::to_vec_pretty(row)?)?;
+    fs::rename(tmp,dst)?;
+    Ok(())
+}
 fn history(dir:&std::path::Path)->Result<Vec<Value>>{
     let mut rows=Vec::new();
     for e in fs::read_dir(dir)? {
@@ -359,6 +370,62 @@ fn run_impl(path:PathBuf,route:&str,v:Value,job:Option<&Job>)->Result<Vec<u8>>{
         fs::rename(&tmp,&dst).or_else(|e|{let _=fs::remove_file(&tmp);Err(e)})?;
         return Ok(b"{}".to_vec());
     }
+    if route=="lab-version-previews" {
+        if let Some(i)=v["index"].as_u64() {
+            if i>saved_history_count(&dir).unwrap_or(0){return Err("Unknown version".into());}
+            let image=v["image"].as_str().ok_or("Missing preview")?;
+            if image.len()>80000 || !image.starts_with("data:image/jpeg;base64,/9j/") ||
+               !image[23..].bytes().all(|c|c.is_ascii_alphanumeric()||b"+/=".contains(&c)){return Err("Invalid preview".into());}
+            let tmp=dir.join(nonce());
+            fs::write(&tmp,image)?;
+            fs::rename(&tmp,dir.join(format!("version-{i}.state")))?;
+            return Ok(b"{}".to_vec());
+        }
+        let count=saved_history_count(&dir).unwrap_or(0);
+        let mut items=serde_json::Map::new();
+        for i in std::iter::once(0).chain(count.saturating_sub(39).max(1)..=count){
+            let path=dir.join(format!("version-{i}.state"));
+            if fs::metadata(&path).is_ok_and(|m|m.len()<=80000){
+                if let Ok(image)=fs::read_to_string(path){
+                    if image.starts_with("data:image/jpeg;base64,/9j/"){items.insert(i.to_string(),json!(image));}
+                }
+            }
+        }
+        return Ok(serde_json::to_vec(&items)?);
+    }
+    if route=="lab-print-log" {
+        let path=dir.join("prints.state");
+        if let Some(record)=v.get("entry"){
+            let _guard=history_lock().lock().unwrap();
+            let mut rows:Vec<Value>=if path.exists(){serde_json::from_slice(&fs::read(&path)?)?}else{vec![]};
+            if rows.len()>=100{return Err("Print history limit reached (100 entries). Export a project package to preserve previous records.".into());}
+            if !matches!(record["result"].as_str(),Some("success"|"failed"|"testing")) ||
+               record["notes"].as_str().is_none_or(|s|s.len()>8000) ||
+               serde_json::to_vec(record)?.len()>100000 {return Err("Invalid print record".into());}
+            if let Some(image)=record["image"].as_str(){
+                if image.len()>80000 || !image.starts_with("data:image/jpeg;base64,/9j/") ||
+                    !image[23..].bytes().all(|c|c.is_ascii_alphanumeric()||b"+/=".contains(&c)){return Err("Invalid print photo".into());}
+            }
+            rows.push(record.clone());
+            let tmp=dir.join(nonce());fs::write(&tmp,serde_json::to_vec(&rows)?)?;fs::rename(tmp,&path)?;
+            return Ok(serde_json::to_vec(&rows)?);
+        }
+        return if path.exists(){Ok(fs::read(path)?)}else{Ok(b"[]".to_vec())};
+    }
+    if route=="lab-local-version" {
+        let code=v["code"].as_str().ok_or("Missing source")?;
+        if code.trim().is_empty()||code.len()>120000||v["name"].as_str().is_none_or(|s|s.trim().is_empty()||s.len()>200)||
+            !v["state"]["params"].is_object()||!v["state"]["parts"].is_array()||serde_json::to_vec(&v)?.len()>250000{
+            return Err("Invalid local version".into());
+        }
+        let _guard=history_lock().lock().unwrap();
+        let rows=history(&dir)?;
+        if v["count"].as_u64()!=Some(rows.len() as u64){return Err("Version history changed; reopen project".into());}
+        let mut row=json!({"code":code,"kind":"local","note":v["name"],"state":v["state"],
+            "time":v["time"],"request":{"parent":v["parent"],"message":v["name"]}});
+        append_version(&dir,&mut row,rows.len()+1)?;
+        return Ok(serde_json::to_vec(&row)?);
+    }
     if route=="lab-flow" {
         let path=dir.join("workflow.state");
         if let Some(data)=v.get("data"){
@@ -413,11 +480,28 @@ fn run_impl(path:PathBuf,route:&str,v:Value,job:Option<&Job>)->Result<Vec<u8>>{
         return Ok(serde_json::to_vec(&json!({"unchanged":true,"note":answer["note"]}))?);
     }
     phase(job,Phase::Saving)?;
-    let i=rows.len()+1;
-    answer["index"]=json!(i);
+    let _guard=history_lock().lock().unwrap();
+    let i=history(&dir)?.len()+1;
     answer["request"]=v;
-    let tmp=dir.join(nonce());
-    fs::write(&tmp,serde_json::to_vec_pretty(&answer)?)?;
-    fs::rename(tmp,dir.join(format!("{i:06}.json")))?;
+    answer["time"]=json!(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis() as u64);
+    append_version(&dir,&mut answer,i)?;
     Ok(serde_json::to_vec(&answer)?)
+}
+
+#[test]
+fn local_versions_and_print_records_are_persistent(){
+    let root=std::env::temp_dir().join(format!("cadaver-local-{}",nonce()));
+    fs::create_dir(&root).unwrap();let source=root.join("tray.scad");fs::write(&source,"cube(10);").unwrap();
+    let record=json!({"name":"Local iteration","parent":0,"code":"cube(10);","count":0,"time":123,"state":{"params":{},"parts":[]}});
+    let row:Value=serde_json::from_slice(&run(source.clone(),"lab-local-version",record.clone()).unwrap()).unwrap();
+    assert_eq!(row["index"],1);assert_eq!(row["kind"],"local");
+    assert!(run(source.clone(),"lab-local-version",record).is_err());
+    let history:Vec<Value>=serde_json::from_slice(&run(source.clone(),"lab-history",Value::Null).unwrap()).unwrap();
+    assert_eq!(history.len(),1);
+    let print=json!({"entry":{"result":"success","notes":"Fits","version":1,"time":123}});
+    let records:Vec<Value>=serde_json::from_slice(&run(source.clone(),"lab-print-log",print).unwrap()).unwrap();
+    assert_eq!(records.len(),1);
+    let saved:Vec<Value>=serde_json::from_slice(&run(source.clone(),"lab-print-log",Value::Null).unwrap()).unwrap();
+    assert_eq!(records,saved);
+    fs::remove_dir_all(project_dir(&source).unwrap()).unwrap();fs::remove_dir_all(root).unwrap();
 }

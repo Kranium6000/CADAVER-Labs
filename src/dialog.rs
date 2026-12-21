@@ -40,6 +40,8 @@ pub fn pick(window: &str, kind: &str, name: &str, swedish: bool) -> Result<PathB
         return Err("Activate the CADAVER window and try again.".into());
     }
     let (label, filter, ext) = match kind {
+        "pack-save" => ("Save project package", "CADAVER Project (*.cadaverproject)\0*.cadaverproject\0\0", "cadaverproject"),
+        "pack-open" => ("Open project package", "CADAVER Project (*.cadaverproject)\0*.cadaverproject\0\0", "cadaverproject"),
         "new" => ("New project · Choose a new SCAD file", "OpenSCAD (*.scad)\0*.scad\0\0", "scad"),
         "save" => ("Save STL", "STL (*.stl)\0*.stl\0\0", "stl"),
         "slicer" => (
@@ -51,6 +53,8 @@ pub fn pick(window: &str, kind: &str, name: &str, swedish: bool) -> Result<PathB
     };
     let label = if swedish {
         match kind {
+            "pack-save" => "Spara projektpaket",
+            "pack-open" => "Öppna projektpaket",
             "new" => "Nytt projekt · Välj en ny SCAD-fil",
             "save" => "Spara STL",
             "slicer" => "Välj slicerprogram (.exe)",
@@ -77,7 +81,7 @@ pub fn pick(window: &str, kind: &str, name: &str, swedish: bool) -> Result<PathB
             | OFN_NOCHANGEDIR
             | OFN_PATHMUSTEXIST
             | OFN_HIDEREADONLY
-            | if matches!(kind,"save"|"new") {
+            | if matches!(kind,"save"|"new"|"pack-save") {
                 OFN_OVERWRITEPROMPT
             } else {
                 OFN_FILEMUSTEXIST
@@ -86,7 +90,7 @@ pub fn pick(window: &str, kind: &str, name: &str, swedish: bool) -> Result<PathB
     };
     // Buffers and their pointers stay valid throughout the synchronous call.
     let accepted = unsafe {
-        if matches!(kind,"save"|"new") {
+        if matches!(kind,"save"|"new"|"pack-save") {
             GetSaveFileNameW(&mut options)
         } else {
             GetOpenFileNameW(&mut options)

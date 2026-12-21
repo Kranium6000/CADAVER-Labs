@@ -11,6 +11,7 @@ for (const b of document.querySelectorAll("[data-icon]"))
       b.dataset.icon +
       '"/></svg>',
   );
+let sectionFlipped=false,explodeGroup=null,sectionContour=null,workbenchInspection="";
 const msg = (s) => {
   if(document.body.classList.contains("intake") && (s==="Rendering…" || s.includes(".scad · Ready") || s.includes(".scad · Draft")))return;
   $("msg").textContent = $("msg").title = s;
@@ -36,7 +37,7 @@ window.addEventListener("pageshow", (e) => {
   if (e.persisted) watchWindow();
 });
 async function api(route, body = {}, transfer) {
-  if(["open","new","export","slicer","lab-send","lab-analyze","lab-brief","project-manage"].includes(route))body={...body,uiLanguage:Locale.language};
+  if(["open","new","export","slicer","lab-send","lab-analyze","lab-brief","project-manage","pack-export","pack-import"].includes(route))body={...body,uiLanguage:Locale.language};
   const r = await fetch("/" + route, {
     method: "POST",
     headers,
@@ -696,7 +697,7 @@ function refineView(epoch,live=false){
 }
 function supportsResolve(){
   return renderTier>=4&&renderer.capabilities.isWebGL2&&mesh?.visible&&!mesh.userData.draft&&!mesh.userData.diff&&
-    !dragGhost&&!measuring&&!$("axis").selectedIndex&&!$("wire").checked&&
+    !dragGhost&&!measuring&&!isExploded()&&!$("axis").selectedIndex&&!$("wire").checked&&
     !$("ghost").checked&&!$("over").checked&&!document.hidden;
 }
 function queueRefinement(){
@@ -948,6 +949,7 @@ function recordMeasurePoint(p){
  $("keepMeasurement").disabled=false;style();
 }
 function startMeasure(){
+ if(workbenchInspection)closeInspection();$("versionRail").hidden=true;
  if(!canMeasure()){msg("Wait for a finished model. Turn off Section and Diff.");return;}
  cancelTests();stopMotion?.();pickMode=false;pointButtons();
  $("tools").hidden=true;$("source").hidden=true;
@@ -1563,9 +1565,9 @@ function style() {
       ? []
       : [
           new T.Plane(
-            new V().setComponent(i, -1),
-            box.min.getComponent(i) +
-              (box.getSize(new V()).getComponent(i) * $("slice").value) / 100,
+            new V().setComponent(i, sectionFlipped ? 1 : -1),
+            (sectionFlipped ? -1 : 1)*(box.min.getComponent(i) +
+              (box.getSize(new V()).getComponent(i) * $("slice").value) / 100),
           ),
         ];
   if (dragGhost) {
@@ -1579,6 +1581,7 @@ function style() {
   fill.intensity=.32*support;
   rimLight.intensity=.35*support;
   m.envMapIntensity*=.35+.65*support;
+  if(typeof updateSectionContour==="function")updateSectionContour();
   draw();
 }
 $("tools").oninput = () => { stopMotion?.(); if($("axis").selectedIndex&&!$("measurePanel").hidden)clearMeasure(); style(); };
@@ -2511,6 +2514,7 @@ function preview(draft = false, detail) {
   cancelTests();
   stopMotion?.();
   clearMeasure();
+  closeInspection();
   if (draft) sliderGesture = true;
   feedback(draft ? "Previewing" : "Rendering", detail || "Model");
   if (!draft || JSON.stringify(params)===fullValues) hideInk();
@@ -2594,7 +2598,10 @@ async function run() {
           if(epoch!==generation)continue jobs;
         }
         display(buf, reset, null, draft);
-        if(!draft&&id===version)queueThumbnail(project,previousFull);
+        if(!draft&&id===version){
+          queueThumbnail(project,previousFull);
+          if(typeof onWorkbenchPreview==="function")onWorkbenchPreview(project,previousFull);
+        }
         if(cameraAfterUpdate) {
           const c=cameraAfterUpdate;
           cameraAfterUpdate=null;
@@ -2638,6 +2645,8 @@ async function run() {
   }
   }finally{
     busy = false;
+    if(typeof refreshWorkbench==="function")refreshWorkbench();
+    queueWorkspaceSave();
     if(waitingForPreview){previewRequest=null;endModelWait();}
     for(const resolve of previewIdleWaiters.splice(0))resolve();
     if(stageIndex===3)printState();
@@ -2654,12 +2663,12 @@ function option(sel, label, value) {
   o.value = value;
 }
 const past = [], future = [], setters = new Map();
-let baseline, committed, difference = "", revision, checking = false;
+let baseline, committed, difference = "", revision, checking = false, versionReference=null;
 function snapshot() { return {...params}; }
 function buttons() {
   $("undo").disabled = !past.length;
   $("redo").disabled = !future.length;
-  $("swap").disabled = $("diff").disabled = !baseline;
+  $("swap").disabled = !baseline; $("diff").disabled = !baseline&&!versionReference;
   $("diff").textContent = difference ? "Exit diff" : "Diff";
   $("changes").textContent = baseline ? Object.keys(params)
     .filter(k => params[k] !== baseline[k])
@@ -2708,6 +2717,7 @@ $("swap").onclick = () => {
 };
 $("diff").onclick = () => {
   difference = difference ? "" : "active";
+  versionReference=null;
   $("legend").hidden = !difference;
   $("export").title = difference ? "Exit Diff to export" : "";
   buttons();
@@ -2717,7 +2727,11 @@ function comparisonCode(code, state) {
   // Scope two copies separately. OpenSCAD applies the last assignments in each scope.
   const body = (name, data) => "module "+name+"(){\n"+code+"\n"+
     Object.entries(data).map(([k,v])=>k+"="+JSON.stringify(v)+";").join("\n")+"\n}\n";
-  return body("cad_current",state) + body("cad_reference",{...state,...baseline});
+  const other=versionReference;
+  const referenceData=other?{...other.params,...(state.part?{part:state.part}:{})}:{...state,...baseline};
+  const referenceBody=(name,data,source)=>"module "+name+"(){\n"+source+"\n"+
+    Object.entries(data).map(([k,v])=>k+"="+JSON.stringify(v)+";").join("\n")+"\n}\n";
+  return body("cad_current",state) + referenceBody("cad_reference",referenceData,other?.code||code);
 }
 function fineDrag(slider, sync, refresh) {
   slider.title = "Shift + drag for 10× finer steps";
@@ -2764,7 +2778,7 @@ setInterval(async () => {
   finally { checking = false; }
 }, 2500);
 async function compareMeshes(code,p,id) {
-  if (/\b(use|include|rands)\b/.test(code)) throw Error("Diff requires a deterministic standalone model");
+  if (/\b(use|include|import|surface|rands|import_stl|import_dxf|dxf_dim|dxf_cross)\b/.test(code+"\n"+(versionReference?.code||""))) throw Error("Diff requires a deterministic standalone model");
   const source = comparisonCode(code,p);
   const chunks = [];
   for (const pair of ["cad_current();cad_reference();","cad_reference();cad_current();"]) {
@@ -3038,7 +3052,7 @@ function sessionState(){
    camera:{yaw,pitch,zoom,ortho,size,target:target.toArray()}};
 }
 async function saveSessionNow(allowOpening=false){
- if(!project||welcome||!project.id||!revision||pendingTurn||reviewing||busy||updating||(!allowOpening&&projectLoad))return true;
+ if(!project||welcome||!project.id||!revision||pendingTurn||reviewing||updating||(!allowOpening&&projectLoad))return true;
  if(project.recoveryConflict?.endsWith("session.state")){ $("sessionStatus").textContent="Workspace not saved";return false;}
  if(sessionWrite){if(!allowOpening)return true;await sessionWrite;}
  const owner=project;
@@ -3052,7 +3066,24 @@ async function saveSessionNow(allowOpening=false){
  }).catch(e=>{if(owner===project)$("sessionStatus").textContent=Locale.translate("Workspace not saved")+" · "+e.message;return false;});
  try{return await sessionWrite;}finally{sessionWrite=null;}
 }
-setInterval(()=>saveSessionNow(),1500);
+// Render jobs do not modify workspace state. Capture edits while they run, too.
+let workspaceTimer;
+function queueWorkspaceSave(){
+ clearTimeout(workspaceTimer);
+ workspaceTimer=setTimeout(()=>saveSessionNow(),350);
+}
+document.addEventListener("input",queueWorkspaceSave);
+document.addEventListener("change",queueWorkspaceSave);
+document.addEventListener("visibilitychange",()=>{if(document.hidden)saveSessionNow();});
+window.addEventListener("pagehide",()=>{
+ if(!project||welcome||!project.id||!revision||pendingTurn||reviewing||projectLoad||sessionWrite||updating||project.recoveryConflict?.endsWith("session.state"))return;
+ const payload=JSON.stringify({id:project.id,revision,historyCount:labRows.length,state:sessionState()});
+ // Keepalive has a small browser-side quota. Larger workspaces are already
+ // protected by the debounced and periodic saves, not an unreliable close upload.
+ if(payload!==sessionSignature&&new Blob([payload]).size<60000)
+   fetch("/lab-session",{method:"POST",headers,body:payload,keepalive:true}).catch(()=>{});
+});
+setInterval(()=>saveSessionNow(),1000);
 async function load(route,options={}){
   if(projectLoad)return;
   const first=!project;
@@ -3069,7 +3100,7 @@ async function load(route,options={}){
         await waitForPreviewIdle();
       }
       if(!await saveSessionNow(true)&&!confirm(Locale.translate("The workspace could not be saved. Switch projects anyway?")))return;
-      projectLoadPhase(route==="open"||route==="new"?"picker":"read");
+      projectLoadPhase(route==="open"||route==="new"||route==="pack-import"?"picker":"read");
       await projectPaint();
     }else{
       $("startupStatus").textContent="Reading project…";
@@ -3090,7 +3121,7 @@ async function load(route,options={}){
     revision = project.revision;
     $("reload").hidden = true;
     baseline = null;
-    difference = "";
+    difference = "";versionReference=null;
     $("legend").hidden = true;
     $("export").title = "";
     resetCache();
@@ -3104,6 +3135,7 @@ async function load(route,options={}){
     controls(state?.params, state?.parts);
     await startLab(state?.lab);
     await openFlow(route);
+    await startWorkbench();
     opening.defer=false;
     if(opening.needsPreview&&project.code!==blankSource){
       projectLoadPhase("render");
@@ -3151,7 +3183,7 @@ $("edit").onclick = () => {
 };
 $("apply").onclick = () => {
   baseline = null;
-  difference = "";
+  difference = "";versionReference=null;
   $("legend").hidden = true;
   $("export").title = "";
   resetCache();
@@ -3159,9 +3191,11 @@ $("apply").onclick = () => {
   variants();
   controls();
   $("source").hidden = true;
+  queueWorkspaceSave();
 };
 async function exportModel() {
   if (difference) return msg("Exit Diff to export the current model");
+  closeInspection();
   let list = parts.length
     ? parts.filter((p) => p.checked).map((p) => p.value)
     : [null];
@@ -3396,7 +3430,7 @@ function populate(){
     button.onclick=()=>{if(!pendingTurn && !busy) activate(i);};
     if(!i) continue;
     const row=labRows[i-1];
-    add(feed,"b","YOU   /   "+(row.request.parent?"V"+row.request.parent:"ORIGINAL"));
+    add(feed,"b",row.kind==="local"?"LOCAL   /   "+(row.request.parent?"V"+row.request.parent:"ORIGINAL"):"YOU   /   "+(row.request.parent?"V"+row.request.parent:"ORIGINAL"));
     add(feed,"p",row.request.message).className="human";
     for(const pt of row.request.points||[])add(feed,"small",pt.number+" · "+pt.xyz_mm.join(" / ")+" mm\n");
     if(row.request.point) add(feed,"small","① "+row.request.point.join(" / ")+" mm");
@@ -3411,14 +3445,22 @@ function populate(){
   renderAttempts();
   feed.scrollTop=feed.scrollHeight;
   revs.querySelector(".selected")?.scrollIntoView({block:"nearest",inline:"nearest"});
+  if(typeof renderVersionRail==="function")renderVersionRail();
   $("demoRun").hidden=!project.code.includes("height = 30; // [12:1:110]") || project.name!=="Tray";
 }
 function activate(i){
+  if(i<0||i>labRows.length)return;
   selectedRev=i;
   resetMark();
-  $("code").value=i?labRows[i-1].code:originalSource;
-  $("apply").onclick();
-  populate();
+  versionReference=null;difference="";baseline=null;
+  $("legend").hidden=true;$("export").title="";
+  const entry=i?labRows[i-1]:null;
+  project.code=entry?.code??originalSource;
+  $("code").value=project.code;
+  $("source").hidden=true;
+  resetCache();variants();
+  controls(entry?.state?.params,entry?.state?.parts);
+  populate();queueWorkspaceSave();
 }
 async function startLab(saved){
   resetPhotos();
@@ -3665,6 +3707,7 @@ function recordRequest(request,state,reason){
  persistFlow();
 }
 function sendStatus(state,message,time=Date.now()){
+ if(state!=="done")$("resultSummary").hidden=true;
  const panel=$("requestState");
  panel.hidden=false;panel.dataset.state=state;
  $("stateLabel").textContent=stateNames[state];
@@ -3749,10 +3792,12 @@ async function requestRevision(demo,fromReview=false){
       activate(labRows.length);
       if(busy){waitingForPreview=true;$("modelPhase").textContent="Rendering 3D preview…";$("modelHint").textContent="Version saved. OpenSCAD is building the preview."; }
       report("done","V"+row.index+" saved locally");
+      showVersionResult(row);
       if(!demo&&busy)previewRequest=request;
     } else {
       populate();
       report("done","V"+row.index+" ready · Select to preview");
+      showVersionResult(row);
       if(design){
         const index=labRows.length;
         $("viewReply").hidden=false;
@@ -4042,3 +4087,389 @@ async function reviewVideo(id,data){
  if(data.silent)status.textContent="Frames only · type the measurements and instructions above.";
  else if(!text.value)run(true);
 }
+
+// Workbench: history snapshots, geometry inspection and print records.
+// These views never modify the source STL or exported coordinates.
+let versionImages={},railSelected=0,railSaving=false,printRecords=[],printOutcome="success",printPhoto=null,printLogWriting=false;
+const tr=s=>Locale.translate(s);
+function revisionEntry(i){
+ const row=i?labRows[i-1]:null;
+ return {code:row?.code??originalSource,params:row?.state?.params??{},parts:row?.state?.parts??null,row};
+}
+const versionLabel=i=>i?"V"+i:tr("Original");
+function renderVersionRail(){
+ const root=$("versionCards");if(!root)return;
+ if(railSelected>labRows.length)railSelected=selectedRev;
+ const scroll=root.scrollLeft;root.replaceChildren();
+ for(let i=0;i<=labRows.length;i++){
+   const entry=revisionEntry(i),b=add(root,"button");
+   b.classList.toggle("selected",i===railSelected);b.setAttribute("aria-pressed",String(i===railSelected));
+   if(versionImages[i]){const image=add(b,"img");image.src=versionImages[i];image.alt="";}
+   else add(b,"span",tr("Not previewed")).className="wb-preview-placeholder";
+   const title=add(b,"b",versionLabel(i)+(i===selectedRev?" · "+tr("Active"):""));title.dataset.verbatim="";
+   const sub=add(b,"small",entry.row?.kind==="local"?entry.row.note:entry.row?.request?.message||tr("Imported source"));
+   sub.dataset.verbatim="";b.title=sub.textContent;
+   b.onclick=()=>{railSelected=i;renderVersionRail();};
+ }
+ root.scrollLeft=scroll;
+ const entry=revisionEntry(railSelected);
+ const pair=$("versionPair");pair.replaceChildren();pair.hidden=railSelected===selectedRev;
+ if(!pair.hidden)for(const [i,label] of [[railSelected,"Reference"],[selectedRev,"Active"]]){
+   const f=add(pair,"figure");
+   if(versionImages[i]){const image=add(f,"img");image.src=versionImages[i];image.alt="";}
+   else add(f,"span","—");
+   add(f,"figcaption",tr(label)+" · "+versionLabel(i));
+ }
+ $("versionContext").textContent=labRows.length+" "+tr("saved versions");
+ $("versionDetails").textContent=versionLabel(railSelected)+" · "+(entry.row?.note||tr("Original source"))+
+   (entry.row?.time?"\n"+new Date(entry.row.time).toLocaleString():"");
+ $("versionRestore").disabled=busy||pendingTurn||railSaving||railSelected===selectedRev&&project?.code===entry.code&&(!entry.row?.state||JSON.stringify(entry.params)===JSON.stringify(snapshot()));
+ $("versionCompare").disabled=busy||pendingTurn||railSaving||!previousFull||!!difference||railSelected===selectedRev&&project?.code===entry.code&&(!entry.row?.state||JSON.stringify(entry.params)===JSON.stringify(snapshot()));
+ $("saveCheckpoint").disabled=busy||pendingTurn||railSaving||!previousFull||!!difference;
+ $("versionExitDiff").hidden=!versionReference;
+}
+function openVersionRail(){
+ if(!project||welcome||stageIndex<2)return;
+ closeInspection();clearMeasure();$("versionRail").hidden=false;
+ railSelected=selectedRev;renderVersionRail();
+ $("versionCards").querySelector(".selected")?.scrollIntoView({block:"nearest",inline:"nearest"});
+}
+$("versionsQuick").onclick=()=>{$("versionRail").hidden?openVersionRail():$("versionRail").hidden=true;};
+$("closeVersions").onclick=()=>{$("versionRail").hidden=true;};
+$("versionRestore").onclick=()=>{
+ if(busy||pendingTurn||railSaving)return;
+ const i=railSelected;
+ if($( "code").value!==project.code.replace(/\r\n?/g,"\n")&&!confirm(tr("Discard unapplied code edits?")))return;
+ if(!confirm(tr("Restore this version to the workspace? Save a version first to keep your current edits.")))return;
+ activate(i);railSelected=i;renderVersionRail();
+};
+$("saveCheckpoint").onclick=async()=>{
+ if(!project||welcome||busy||pendingTurn||railSaving||!previousFull||difference)return;
+ if($("code").value!==project.code.replace(/\r\n?/g,"\n"))return $("versionDetails").textContent=tr("Apply your code edits first.");
+ const name=$("checkpointName").value.trim()||tr("Local iteration");
+ const owner=project;
+ railSaving=true;renderVersionRail();
+ try{
+   const row=await api("lab-local-version",{code:project.code,name,parent:selectedRev,count:labRows.length,time:Date.now(),state:{params:snapshot(),parts:parts.filter(p=>p.checked).map(p=>p.value)}});
+   if(owner!==project)return;
+   if(!row.code||row.index!==labRows.length+1)throw Error(tr("Version was not saved."));
+   labRows.push(row);selectedRev=railSelected=labRows.length;
+   $("checkpointName").value="";
+   populate();
+   if(previousFull)onWorkbenchPreview(project,previousFull);
+   await saveSessionNow();
+   $("versionDetails").textContent=tr("Version saved locally.")+" · "+versionLabel(selectedRev);
+ }catch(e){$("versionDetails").textContent=e.message;}
+ finally{railSaving=false;renderVersionRail();}
+};
+$("versionCompare").onclick=()=>{
+ if(busy||pendingTurn||railSaving||difference||!previousFull)return;
+ if(parts.some(p=>!p.checked))return $("versionDetails").textContent=tr("Select all parts before comparing versions.");
+ const ref=revisionEntry(railSelected);
+ if(/\b(use|include|import|surface|rands|import_stl|import_dxf|dxf_dim|dxf_cross)\b/.test(project.code+"\n"+ref.code))
+   return $("versionDetails").textContent=tr("Diff requires a deterministic standalone model");
+ versionReference={index:railSelected,code:ref.code,params:ref.params};
+ difference="version";$("legend").hidden=false;$("export").title="Exit Diff to export";
+ buttons();preview();renderVersionRail();
+ $("versionDetails").textContent=versionLabel(selectedRev)+" ↔ "+versionLabel(railSelected)+" · "+tr("Green added · Red removed");
+};
+$("versionExitDiff").onclick=()=>{if(busy)return;difference="";versionReference=null;$("legend").hidden=true;$("export").title="";buttons();preview();renderVersionRail();};
+function onWorkbenchPreview(owner,g){
+ if(!g||owner!==project||difference||project.code!==revisionEntry(selectedRev).code||versionImages[selectedRev])return;
+ const i=selectedRev;
+ const entry=revisionEntry(i);
+ if(entry.row?.state&&JSON.stringify(entry.params)!==JSON.stringify(snapshot()))return;
+ if(parts.some(p=>!p.checked))return;
+ try{
+   const image=projectImage(g);if(!image)return;
+   versionImages[i]=image;renderVersionRail();
+   api("lab-version-previews",{index:i,image}).catch(e=>console.warn("Version thumbnail not saved",e));
+ }catch(e){console.warn("Version image unavailable",e);}
+}
+function showVersionResult(row){
+ const box=$("resultSummary");box.hidden=false;
+ const before=String(row.request?.code||"").split(/\r?\n/),after=String(row.code||"").split(/\r?\n/);
+ box.textContent=versionLabel(row.index)+" · "+tr("Source changed")+" ("+before.length+" → "+after.length+" "+tr("lines")+")\n"+(row.note||"");
+ box.dataset.verbatim="";
+}
+function refreshWorkbench(){if(!project)return;renderVersionRail();if(workbenchInspection==="quality")renderMeshAudit();}
+async function startWorkbench(){
+ versionImages={};printRecords=[];railSelected=selectedRev;sectionFlipped=false;
+ $("versionRail").hidden=true;closeInspection();
+ $("resultSummary").hidden=true;$("printLogDialog").close();
+ if(welcome)return;
+ const owner=project;
+ try{
+   const previews=await api("lab-version-previews");
+   if(owner===project&&previews&&typeof previews==="object"&&!Array.isArray(previews)){
+     for(const [k,v] of Object.entries(previews))if(/^\d+$/.test(k)&&typeof v==="string"&&v.startsWith("data:image/jpeg;base64,/9j/"))versionImages[k]=v;
+   }
+ }catch(e){console.warn(e);}
+ if(owner===project)renderVersionRail();
+}
+
+// Section plane: exact triangle-plane intersection on the preview.
+function isExploded(){return !!explodeGroup;}
+function releaseSectionContour(){
+ if(sectionContour){scene.remove(sectionContour);sectionContour.geometry.dispose();sectionContour.material.dispose();sectionContour=null;}
+}
+function updateSectionContour(){
+ releaseSectionContour();
+ if(workbenchInspection!=="section"||!mesh?.visible||!box||!$("axis").selectedIndex)return;
+ const axis=$("axis").selectedIndex-1,z=box.min.getComponent(axis)+box.getSize(new V()).getComponent(axis)*Number($("slice").value)/100;
+ $("sectionPosition").textContent=z.toFixed(2)+" mm";
+ const pos=mesh.geometry.attributes.position.array;
+ if(pos.length>motionLimit*3)return;
+ const vertices=[];
+ for(let i=0;i<pos.length;i+=9){
+   const points=[];
+   for(let j=0;j<3;j++){
+     const a=i+3*j,b=i+3*((j+1)%3),u=pos[a+axis]-z,v=pos[b+axis]-z;
+     if((u<0&&v>=0)||(v<0&&u>=0)){
+       const t=u/(u-v);points.push([0,1,2].map(k=>pos[a+k]+(pos[b+k]-pos[a+k])*t));
+     }
+   }
+   if(points.length===2)vertices.push(...points[0],...points[1]);
+ }
+ if(!vertices.length)return;
+ const g=new T.BufferGeometry();g.setAttribute("position",new T.Float32BufferAttribute(vertices,3));
+ sectionContour=new T.LineSegments(g,new T.LineBasicMaterial({color:0xff9871,depthTest:true}));
+ sectionContour.position.setComponent(axis,sectionFlipped?-.003:.003);
+ sectionContour.renderOrder=10;scene.add(sectionContour);
+}
+function removeExplode(){
+ if(!explodeGroup)return;
+ scene.remove(explodeGroup);
+ for(const child of explodeGroup.children){child.geometry.dispose();child.material.dispose();}
+ explodeGroup=null;if(mesh)mesh.visible=true;
+}
+function closeInspection(){
+ if(!workbenchInspection&&!explodeGroup&&!sectionContour)return;
+ workbenchInspection="";$("inspectionPanel").hidden=true;
+ releaseSectionContour();removeExplode();sectionFlipped=false;
+ $("axis").selectedIndex=0;
+ if(mesh)style();
+}
+function showInspection(mode){
+ if(!previousFull||busy||difference||!mesh?.visible&&!explodeGroup)return msg(tr("Wait for a complete preview."));
+ stopMotion?.();clearMeasure();resetMark();$("versionRail").hidden=true;
+ closeInspection();workbenchInspection=mode;
+ $("inspectionPanel").hidden=false;
+ for(const b of document.querySelectorAll("[data-inspect]"))b.classList.toggle("selected",b.dataset.inspect===mode);
+ for(const name of ["section","explode","quality"])$(name+"View").hidden=name!==mode;
+ if(mode==="section"){sectionFlipped=false;chooseSection(3);}
+ if(mode==="explode")buildExplode();
+ if(mode==="quality")renderMeshAudit();
+}
+$("inspectQuick").onclick=()=>{if($("inspectionPanel").hidden)showInspection("section");else closeInspection();};
+$("closeInspect").onclick=closeInspection;
+for(const b of document.querySelectorAll("[data-inspect]"))b.onclick=()=>showInspection(b.dataset.inspect);
+function chooseSection(axis){
+ $("axis").selectedIndex=axis;$("slice").value=$("sectionRange").value;
+ for(const b of document.querySelectorAll("[data-section]"))b.classList.toggle("selected",+b.dataset.section===axis);
+ style();
+}
+for(const b of document.querySelectorAll("[data-section]"))b.onclick=()=>chooseSection(+b.dataset.section);
+$("sectionRange").oninput=()=>{$("slice").value=$("sectionRange").value;style();};
+$("flipSection").onclick=()=>{sectionFlipped=!sectionFlipped;style();};
+function buildExplode(){
+ const g=previousFull,pos=g.attributes.position.array;
+ if(pos.length>motionLimit*3){$("explodeInfo").textContent=tr("Mesh too large for interactive separation.");return;}
+ const shells=solids(g);
+ $("explodeInfo").textContent=shells.length+" "+tr("connected shells");
+ if(shells.length<2){$("explodeInfo").textContent=tr("Only one connected shell. No separate parts to explode.");return;}
+ if(shells.length>200){$("explodeInfo").textContent=tr("Too many disconnected shells.");return;}
+ const center=g.boundingBox.getCenter(new V()),span=g.boundingBox.getSize(new V()).length();
+ explodeGroup=new T.Group();
+ for(let i=0;i<shells.length;i++){
+   const shell=shells[i],pts=new Float32Array(shell.ids.length*9);
+   shell.ids.forEach((offset,j)=>pts.set(pos.subarray(offset,offset+9),j*9));
+   const part=new T.BufferGeometry();part.setAttribute("position",new T.BufferAttribute(pts,3));part.computeVertexNormals();
+   const clone=new T.Mesh(part,new T.MeshStandardMaterial({color:$("color").value,roughness:.65,side:T.DoubleSide}));
+   const dir=shell.mid.clone().sub(center);
+   if(dir.lengthSq()<1e-10)dir.set(Math.cos(i*2.399),Math.sin(i*2.399),i%2?.5:-.5);
+   clone.userData.offset=dir.normalize().multiplyScalar(span*.6);
+   clone.castShadow=clone.receiveShadow=true;explodeGroup.add(clone);
+ }
+ scene.add(explodeGroup);mesh.visible=false;
+ updateExplosion();
+}
+function updateExplosion(){
+ if(!explodeGroup)return;
+ for(const m of explodeGroup.children)m.position.copy(m.userData.offset).multiplyScalar(+$("explodeRange").value/100);
+ draw();
+}
+$("explodeRange").oninput=updateExplosion;
+function auditGeometry(g){
+ const p=g.attributes.position.array;
+ if(p.length>motionLimit*3)return null;
+ const vertices=new Map(),edges=new Map();let degenerate=0;
+ const a=new V(),b=new V(),c=new V(),n=new V();
+ for(let i=0;i<p.length;i+=9){
+   a.fromArray(p,i);b.fromArray(p,i+3);c.fromArray(p,i+6);
+   if(n.crossVectors(b.sub(a),c.sub(a)).lengthSq()<1e-18)degenerate++;
+   const ids=[0,3,6].map(j=>{const key=p[i+j]+","+p[i+j+1]+","+p[i+j+2];if(!vertices.has(key))vertices.set(key,vertices.size);return vertices.get(key);});
+   for(let j=0;j<3;j++){
+     const u=ids[j],v=ids[(j+1)%3],key=Math.min(u,v)+":"+Math.max(u,v);
+     edges.set(key,(edges.get(key)||0)+1);
+   }
+ }
+ let open=0,nonmanifold=0;
+ for(const n of edges.values()){if(n===1)open++;if(n>2)nonmanifold++;}
+ return {triangles:p.length/9,open,nonmanifold,degenerate,shells:solids(g).length};
+}
+function renderMeshAudit(){
+ $("wallAudit").textContent="";
+ if(!previousFull){$("meshAudit").textContent=tr("No complete preview.");return;}
+ const r=auditGeometry(previousFull);
+ $("meshAudit").textContent=r?[r.triangles.toLocaleString()+" "+tr("triangles"),r.shells+" "+tr("connected shells"),r.open+" "+tr("open edges"),r.nonmanifold+" "+tr("non-manifold edges"),r.degenerate+" "+tr("degenerate triangles"),$("analysis").textContent].join("\n"):tr("Mesh too large for topology inspection.");
+}
+$("auditWalls").onclick=async()=>{
+ if(!previousFull||busy||difference)return;
+ const g=previousFull,pos=g.attributes.position;
+ if(pos.count>motionLimit)return $("wallAudit").textContent=tr("Mesh too large for wall sampling.");
+ $("auditWalls").disabled=true;$("wallAudit").textContent=tr("Sampling walls…");
+ await new Promise(r=>setTimeout(r,25));
+ try{
+   if(g!==previousFull)return;
+   const m=new T.Mesh(g,new T.MeshBasicMaterial({side:T.DoubleSide})),ray=new T.Raycaster(),a=new V(),b=new V(),c=new V(),normal=new V(),origin=new V();
+   let best=Infinity,found=0;const faces=pos.count/3,count=Math.min(48,faces),epsilon=Math.max(.0001,g.boundingBox.getSize(new V()).length()*1e-6);
+   try{
+     for(let i=0;i<count;i++){
+       const j=Math.floor((i+.5)*faces/count)*3;
+       a.fromBufferAttribute(pos,j);b.fromBufferAttribute(pos,j+1);c.fromBufferAttribute(pos,j+2);
+       normal.crossVectors(b.clone().sub(a),c.clone().sub(a)).normalize();
+       if(!normal.lengthSq())continue;
+       origin.copy(a).add(b).add(c).multiplyScalar(1/3).addScaledVector(normal,-epsilon);
+       ray.set(origin,normal.clone().negate());ray.near=epsilon;
+       const hit=ray.intersectObject(m,false)[0];
+       if(hit){found++;best=Math.min(best,hit.distance+epsilon);}
+     }
+   }finally{m.material.dispose();}
+   $("wallAudit").textContent=found?tr("Smallest sampled wall")+" ≈ "+best.toFixed(2)+" mm · "+found+"/"+count+" "+tr("samples with a hit"):tr("No opposite surface found in the samples.");
+ }catch(e){$("wallAudit").textContent=e.message;}finally{$("auditWalls").disabled=false;}
+};
+
+// Portable project export, and a keyboard-first command palette.
+async function exportProjectPackage(){
+ if(welcome||!project?.id||busy||pendingTurn||reviewing)return msg(tr("Open a project and finish the current operation."));
+ await fileAction(async()=>{
+   await persistFlow();
+   if(!await saveSessionNow(true))throw Error(tr("Workspace not saved"));
+   const result=await api("pack-export");
+   msg(tr("Project package saved")+" · "+result.saved);
+ });
+}
+let paletteIndex=0,paletteVisible=[];
+function commands(){
+ const loaded=project&&!welcome&&!projectLoad;
+ const ready=loaded&&!busy&&!pendingTurn&&!reviewing&&!!previousFull;
+ return [
+ ["Projects","",()=>openProjectHub(),true],["Open SCAD","",()=>$( "open").click(),true],
+ ["Import project package","",()=>fileAction(()=>load("pack-import")),!busy&&!pendingTurn&&!reviewing],
+ ["Export project package","",exportProjectPackage,loaded&&!busy&&!pendingTurn&&!reviewing],
+ ["Save workspace","Ctrl+S",async()=>{await persistFlow();await saveSessionNow(true);},loaded],
+ ["Version history","",()=>{setStage(2);openVersionRail();},ready],
+ ["Inspect model","",()=>{setStage(2);showInspection("section");},ready],
+ ["Exploded view","",()=>{setStage(2);showInspection("explode");},ready&&!difference],
+ ["Print analysis","",()=>{setStage(2);showInspection("quality");},ready&&!difference],
+ ["Measurement library","",()=>$( "designMeasurements").click(),loaded],
+ ["Final Form","",()=>setStage(3),ready&&!difference],
+ ["Print history","",()=>openPrintLog(false),loaded],
+ ["Settings","",()=>$( "settingsButton").click(),true]
+ ].filter(c=>c[3]);
+}
+function paintPalette(){
+ const query=$("commandSearch").value.trim().toLocaleLowerCase();
+ paletteVisible=commands().filter(c=>(tr(c[0])+" "+c[0]).toLocaleLowerCase().includes(query));
+ paletteIndex=Math.min(paletteIndex,Math.max(0,paletteVisible.length-1));
+ $("commandResults").replaceChildren();
+ for(let i=0;i<paletteVisible.length;i++){
+   const c=paletteVisible[i],b=add($("commandResults"),"button",tr(c[0]));
+   b.classList.toggle("selected",i===paletteIndex);if(c[1])add(b,"small",c[1]);
+   b.onclick=()=>runPalette(i);
+ }
+ if(!paletteVisible.length)add($("commandResults"),"p",tr("No matching action."));
+}
+function runPalette(i){
+ const action=paletteVisible[i];if(!action)return;
+ $("commandPalette").close();Promise.resolve().then(action[2]).catch(e=>msg(e.message));
+}
+function openPalette(){
+ if(document.querySelector("dialog[open]"))return;
+ $("commandSearch").value="";paletteIndex=0;paintPalette();$("commandPalette").showModal();$("commandSearch").focus();
+}
+$("commandQuick").onclick=openPalette;
+$("closePalette").onclick=()=>$("commandPalette").close();
+$("commandSearch").oninput=()=>{paletteIndex=0;paintPalette();};
+$("commandPalette").addEventListener("keydown",e=>{
+ if(["ArrowDown","ArrowUp"].includes(e.key)){e.preventDefault();paletteIndex=Math.max(0,Math.min(paletteVisible.length-1,paletteIndex+(e.key==="ArrowDown"?1:-1)));paintPalette();$("commandResults").querySelector(".selected")?.scrollIntoView({block:"nearest"});}
+ if(e.key==="Enter"&&e.target===$("commandSearch")){e.preventDefault();runPalette(paletteIndex);}
+});
+document.addEventListener("keydown",e=>{
+ if(e.ctrlKey&&!e.altKey&&e.key.toLowerCase()==="k"){e.preventDefault();openPalette();}
+ if(e.ctrlKey&&!e.altKey&&e.key.toLowerCase()==="s"&&project&&!welcome&&!document.querySelector("dialog[open]")){
+   e.preventDefault();persistFlow().then(()=>saveSessionNow(true)).catch(x=>msg(x.message));
+ }
+});
+// Print journal: explicitly recorded physical outcomes, not assumed from STL export.
+function paintPrintLog(){
+ const root=$("printLogList");root.replaceChildren();
+ if(!printRecords.length)add(root,"p",tr("No prints recorded yet."));
+ for(const record of [...printRecords].reverse()){
+   const row=add(root,"article");row.className="print-log-row";
+   add(row,"b",tr({success:"Successful",failed:"Failed",testing:"Test print"}[record.result]||"Test print"));
+   const meta=add(row,"small",new Date(record.time).toLocaleString()+" · "+versionLabel(record.version||0)+" · "+record.printer+" · "+record.material);meta.dataset.verbatim="";
+   const notes=add(row,"p",record.notes);notes.dataset.verbatim="";
+   if(record.image?.startsWith("data:image/jpeg;base64,/9j/")){const image=add(row,"img");image.src=record.image;image.alt=tr("Print photo");}
+ }
+}
+function selectPrintOutcome(result){
+ printOutcome=result;for(const b of document.querySelectorAll("[data-result]"))b.classList.toggle("selected",b.dataset.result===result);
+}
+function printLogMode(create){
+ $("printRecordForm").hidden=!create;$("printLogList").hidden=create;
+ $("newPrintLog").classList.toggle("selected",create);$("listPrintLog").classList.toggle("selected",!create);
+ if(create){$("printLogModel").textContent=project.name+" · "+versionLabel(selectedRev)+" · "+$("printer").selectedOptions[0].textContent;}
+ else paintPrintLog();
+}
+async function openPrintLog(create){
+ if(!project||welcome||pendingTurn||reviewing)return;
+ const owner=project;$("printLogStatus").textContent=tr("Loading…");
+ $("printLogDialog").showModal();
+ $("printLogNotes").value="";$("printLogPhoto").value="";printPhoto=null;$("printLogPreview").hidden=true;selectPrintOutcome("success");
+ printLogMode(create);
+ try{const rows=await api("lab-print-log");if(owner===project){printRecords=Array.isArray(rows)?rows:[];paintPrintLog();$("printLogStatus").textContent="";}}
+ catch(e){$("printLogStatus").textContent=e.message;}
+}
+$("printLogButton").onclick=()=>openPrintLog(true);$("printHistoryButton").onclick=()=>openPrintLog(false);
+$("closePrintLog").onclick=()=>{if(!printLogWriting)$("printLogDialog").close();};
+$("printLogDialog").oncancel=e=>{if(printLogWriting)e.preventDefault();};
+$("newPrintLog").onclick=()=>printLogMode(true);$("listPrintLog").onclick=()=>printLogMode(false);
+for(const b of document.querySelectorAll("[data-result]"))b.onclick=()=>selectPrintOutcome(b.dataset.result);
+$("printLogPhoto").onchange=async()=>{
+ const file=$("printLogPhoto").files[0];printPhoto=null;$("printLogPreview").hidden=true;
+ if(!file)return;
+ if(file.size>15e6)return $("printLogStatus").textContent=tr("Choose a photo under 15 MB.");
+ try{
+   const bmp=await createImageBitmap(file);
+   const cv=document.createElement("canvas"),ratio=Math.min(1,640/Math.max(bmp.width,bmp.height));
+   cv.width=Math.max(1,Math.round(bmp.width*ratio));cv.height=Math.max(1,Math.round(bmp.height*ratio));
+   cv.getContext("2d").drawImage(bmp,0,0,cv.width,cv.height);bmp.close();
+   if($("printLogPhoto").files[0]!==file)return;
+   for(const q of [.8,.65,.45,.25]){const data=cv.toDataURL("image/jpeg",q);if(data.length<=80000){printPhoto=data;break;}}
+   if(!printPhoto)throw Error(tr("Photo is too detailed. Choose a smaller image."));
+   $("printLogPreview").src=printPhoto;$("printLogPreview").hidden=false;$("printLogStatus").textContent="";
+ }catch(e){$("printLogStatus").textContent=e.message;}
+};
+$("savePrintLog").onclick=async()=>{
+ if(printLogWriting||!project||welcome)return;
+ const button=$("savePrintLog");button.disabled=true;printLogWriting=true;
+ const record={time:Date.now(),version:selectedRev,params:snapshot(),parts:parts.filter(p=>p.checked).map(p=>p.value),printer:$("printer").selectedOptions[0].textContent,material:$("material").value,layer:$("layer").value,result:printOutcome,notes:$("printLogNotes").value.trim(),image:printPhoto};
+ try{
+   const rows=await api("lab-print-log",{entry:record});
+   if(!Array.isArray(rows))throw Error(tr("Print record was not saved."));
+   printRecords=rows;printLogMode(false);$("printLogStatus").textContent=tr("Print record saved.");
+ }catch(e){$("printLogStatus").textContent=e.message;}
+ finally{button.disabled=false;printLogWriting=false;}
+};

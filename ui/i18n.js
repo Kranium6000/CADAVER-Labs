@@ -1,6 +1,81 @@
 "use strict";
 window.Locale=(()=>{
-const sv=Object.fromEntries(`Recent projects|Senaste projekt
+const sv=Object.fromEntries(`Versions|Versioner
+Version history|Versionshistorik
+Close versions|Stäng versioner
+Name this iteration|Namn på denna iteration
+Save version|Spara version
+Restore version|Återställ version
+Compare solids|Jämför geometri
+Inspect|Inspektera
+Model inspection|Modellinspektion
+Inspect model|Inspektera modell
+Close inspection|Stäng inspektion
+Section position|Snittets position
+Flip|Vänd
+Open section · orange contour marks the cut. Preview only.|Öppet snitt · orange kontur markerar snittet. Endast förhandsvisning.
+Exploded view|Sprängskiss
+Separation|Separation
+Disconnected mesh shells only. Export positions are unchanged.|Endast separata meshskal. Exportpositionerna ändras inte.
+Print analysis|Utskriftsanalys
+Sample wall thickness|Sampla väggtjocklek
+Surface sampling is approximate; verify with your slicer.|Ytsamplingen är ungefärlig. Kontrollera i din slicer.
+Print history|Utskriftshistorik
+Record a print|Logga utskrift
+View print history|Visa utskriftshistorik
+Successful|Lyckad
+Failed|Misslyckad
+Test print|Testutskrift
+What worked? What needs to change?|Vad fungerade? Vad behöver ändras?
+Photo (optional)|Foto (valfritt)
+Print photo|Foto från utskrift
+Save print record|Spara utskriftslogg
+Quick actions|Snabbkommandon
+Search actions…|Sök kommandon…
+↑ ↓ Navigate · Enter to run · Esc to close|↑ ↓ Navigera · Enter för att köra · Esc för att stänga
+No matching action.|Inget matchande kommando.
+Not previewed|Ej förhandsvisad
+saved versions|sparade versioner
+Active|Aktiv
+Reference|Referens
+Imported source|Importerad källfil
+Original source|Originalkälla
+Local iteration|Lokal iteration
+Restore this version to the workspace? Save a version first to keep your current edits.|Återställ versionen i arbetsytan? Spara en version först för att behålla nuvarande ändringar.
+Discard unapplied code edits?|Kasta ej tillämpade kodändringar?
+Version was not saved.|Versionen sparades inte.
+Version saved locally.|Version sparad lokalt.
+Select all parts before comparing versions.|Välj alla delar innan du jämför versioner.
+Source changed|Källkoden ändrades
+lines|rader
+Wait for a complete preview.|Invänta en färdig förhandsvisning.
+Mesh too large for interactive separation.|Meshen är för stor för interaktiv separation.
+connected shells|sammanhängande skal
+Only one connected shell. No separate parts to explode.|Bara ett sammanhängande skal. Inga separata delar att flytta.
+Too many disconnected shells.|För många separata skal.
+triangles|trianglar
+open edges|öppna kanter
+non-manifold edges|icke-manifoldkanter
+degenerate triangles|degenererade trianglar
+No complete preview.|Ingen färdig förhandsvisning.
+Mesh too large for topology inspection.|Meshen är för stor för topologiinspektion.
+Mesh too large for wall sampling.|Meshen är för stor för väggsampling.
+Sampling walls…|Samplar väggar…
+Smallest sampled wall|Minsta samplade vägg
+samples with a hit|samplingar med träff
+No opposite surface found in the samples.|Ingen motstående yta hittades i samplingarna.
+Import project package|Importera projektpaket
+Import package|Importera paket
+Export project package|Exportera projektpaket
+Project package saved|Projektpaket sparat
+Save workspace|Spara arbetsyta
+Open a project and finish the current operation.|Öppna ett projekt och avsluta pågående arbete.
+Print record was not saved.|Utskriftsloggen sparades inte.
+Print record saved.|Utskriftslogg sparad.
+No prints recorded yet.|Inga utskrifter loggade ännu.
+Choose a photo under 15 MB.|Välj ett foto under 15 MB.
+Photo is too detailed. Choose a smaller image.|Fotot är för detaljerat. Välj en mindre bild.
+Recent projects|Senaste projekt
 Browse all projects →|Visa alla projekt →
 Search projects or labels|Sök projekt eller etiketter
 All projects|Alla projekt

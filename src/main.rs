@@ -1,5 +1,6 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 mod lab;
+mod package;
 mod capture;
 use serde_json::{json, Value};
 use std::{
@@ -380,8 +381,21 @@ impl Project {
                     "locale":fs::read_to_string(effects_path().with_file_name("language.txt")).unwrap_or_default(),
                     "effects":effects}))?)
             }
-            "open" | "init" | "new" | "recent" => {
-                let p = if route=="new" {
+            "pack-export" => {
+                if !self.path.is_file(){return Err("Open a project first".into());}
+                let name=self.path.with_extension("cadaverproject");
+                let dest=pick(&self.window,"pack-save",&name.to_string_lossy(),swedish)?;
+                package::export(&self.path,&dest)?;
+                Ok(serde_json::to_vec(&json!({"saved":dest}))?)
+            }
+            "open" | "init" | "new" | "recent" | "pack-import" => {
+                let p = if route=="pack-import" {
+                    let source=pick(&self.window,"pack-open","",swedish)?;
+                    let suggested=source.with_file_name(format!("{} restored.scad",source.file_stem().unwrap_or_default().to_string_lossy()));
+                    let dest=pick(&self.window,"new",&suggested.to_string_lossy(),swedish)?;
+                    package::import(&source,&dest)?;
+                    dest
+                } else if route=="new" {
                     let title=v["title"].as_str().unwrap_or("").trim();
                     let suggested=if title.is_empty() || title.len()>320 ||
                         title.chars().any(|c|c.is_control() || r#"<>:"/\|?*"#.contains(c)) {

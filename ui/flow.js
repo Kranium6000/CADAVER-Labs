@@ -486,6 +486,7 @@ function setStage(i){
  if(i>=2&&project.code===blankSource)return msg("Generate a first draft in References.");
  if(i===3&&!previousFull&&!busy&&!difference)return msg("Render a valid model first. Check Code or return to an earlier version.");
  if(i===3&&(difference||busy||$("code").value!==project.code.replace(/\r\n?/g,"\n")))return msg("Finish preview and apply code changes before Final Form.");
+ closeInspection();$("versionRail").hidden=true;
  stageIndex=i;
  if(i<2)msg(welcome?"New project":project.name+" · "+(i?"References":"Brief"));
  else if(!busy)msg(project.name+(i===3?" · Final Form":" · Design"));
@@ -573,12 +574,13 @@ function hubStatus(text=""){
 }
 function resetHubEditor(){ $("hubRenameForm").hidden=true;$("hubTag").value="";}
 function hubControlState(){
- for(const id of ["hubClose","hubImport","hubNew","hubSearch","hubAll","hubFavorites","hubArchived","hubRecent","hubAZ","hubGrid","hubList","hubUndo"])$(id).disabled=managing;
+ for(const id of ["hubClose","hubImport","hubPackImport","hubNew","hubSearch","hubAll","hubFavorites","hubArchived","hubRecent","hubAZ","hubGrid","hubList","hubUndo"])$(id).disabled=managing;
  $("hubCards").inert=managing;
  const item=managerItem(),locked=managing||!item;
  $("hubOpen").disabled=locked||item?.available===false;
  $("hubFavorite").disabled=locked;
  $("managerCopy").disabled=locked||item?.available===false;
+ $("hubPackExport").disabled=locked||item?.available===false||busy;
  $("managerArchive").disabled=locked;
  $("hubRename").disabled=locked;
  $("managerRename").disabled=locked;
@@ -592,6 +594,7 @@ function hubControlState(){
 function renderHubInspector(){
  const item=managerItem();
  $("hubInspector").hidden=!item;
+ $("hubPackExport").hidden=!item||item.id!==project.id||welcome;
  $("projectHub").dataset.empty=String(!item);
  if(!item){hubControlState();return;}
  paintProjectThumbnail($("hubPreview"),item);
@@ -694,6 +697,8 @@ $("hubList").onclick=()=>{hubLayout="list";saveHubPrefs();renderProjectHub();};
 $("hubOpen").onclick=openSelectedProject;
 $("hubNew").onclick=()=>{closeProjectHub();if(welcome){$("briefInput").focus();return;}$("newProject").click();};
 $("hubImport").onclick=()=>{closeProjectHub();$("open").click();};
+$("hubPackImport").onclick=()=>{if(!managing){closeProjectHub();fileAction(()=>load("pack-import"));}};
+$("hubPackExport").onclick=()=>{if(!managing){closeProjectHub();exportProjectPackage();}};
 $("hubRename").onclick=()=>{
  const item=managerItem();if(!item)return;
  $("hubRenameForm").hidden=false;$("managerName").value=item.name;$("managerName").focus();$("managerName").select();

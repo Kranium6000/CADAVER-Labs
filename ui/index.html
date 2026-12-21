@@ -903,6 +903,7 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
 <p>Local reminders only. Set both values in the slicer.</p></details>
 <span class="kicker" id="printStep">02 · Export</span><p id="printNext" role="status"></p>
 <button class="primary" id="savePrint">Export STL</button><div id="launchSlot"></div><div id="launchStatus" role="status"></div>
+<div class="wb-print"><h3>Print history</h3><button id="printLogButton">Record a print</button><button id="printHistoryButton">View print history</button></div>
 <button id="returnDesign">← Back to Design</button></section>
 <section id="chat">
   <div id="panelTabs"><button class="selected" id="chatTab">Ask Codex</button><button id="layout">Parameters</button><button id="hidePanel" title="Hide panel · Tab">»</button></div>
@@ -923,6 +924,7 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
     <div id="requestState" hidden>
       <div id="stateHeader"><strong id="stateLabel"></strong><time id="stateTime"></time></div>
       <div id="connection" role="status" aria-atomic="true"></div>
+      <div id="resultSummary" class="wb-detail" hidden></div>
       <button id="viewReply" hidden>View version</button>
       <button id="retryRequest" hidden>Check response / retry</button>
     </div>
@@ -937,7 +939,25 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
       <nav>
         <button id="fit">Fit</button><button id="iso">3D</button
         ><button id="projection">Perspective</button><button id="measureQuick" aria-pressed="false" title="Measure the displayed model">Measure</button>
+        <button id="versionsQuick" title="Version history">Versions</button><button id="inspectQuick" title="Model inspection">Inspect</button>
       </nav>
+      <section id="versionRail" class="workbench-panel" hidden aria-label="Model versions">
+        <div class="wb-head"><strong>Version history</strong><span id="versionContext"></span><button id="closeVersions" aria-label="Close versions">×</button></div>
+        <div id="versionCards"></div>
+        <div class="wb-actions"><input id="checkpointName" maxlength="60" placeholder="Name this iteration"><button id="saveCheckpoint">Save version</button><button id="versionRestore" disabled>Restore version</button><button id="versionCompare" disabled>Compare solids</button><button id="versionExitDiff" hidden>Exit diff</button></div>
+        <div id="versionPair" hidden></div><div id="versionDetails" class="wb-detail" role="status"></div>
+      </section>
+      <section id="inspectionPanel" class="workbench-panel" hidden aria-label="Model inspection">
+        <div class="wb-head"><strong>Inspect model</strong><button id="closeInspect" aria-label="Close inspection">×</button></div>
+        <div class="wb-actions"><button data-inspect="section">Section</button><button data-inspect="explode">Exploded view</button><button data-inspect="quality">Print analysis</button></div>
+        <div id="sectionView" hidden>
+          <div class="wb-actions"><button data-section="1">X</button><button data-section="2">Y</button><button data-section="3">Z</button><button id="flipSection">Flip</button></div>
+          <label class="wb-range">Section position<input id="sectionRange" type="range" min="0" max="100" step="0.5" value="50"><output id="sectionPosition"></output></label>
+          <small>Open section · orange contour marks the cut. Preview only.</small>
+        </div>
+        <div id="explodeView" hidden><label class="wb-range">Separation<input id="explodeRange" type="range" min="0" max="100" value="45"></label><p id="explodeInfo" role="status"></p><small>Disconnected mesh shells only. Export positions are unchanged.</small></div>
+        <div id="qualityView" hidden><div id="meshAudit"></div><button id="auditWalls">Sample wall thickness</button><p id="wallAudit" role="status"></p><small>Surface sampling is approximate; verify with your slicer.</small></div>
+      </section>
       <section id="measurePanel" hidden aria-label="Model measurement">
         <div class="measure-heading"><strong>Measure model</strong><button id="closeMeasure" aria-label="Close measurement">×</button></div>
         <label for="measureMode">Measurement type</label>
@@ -1038,7 +1058,7 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
   <footer>
     <span id="msg" class="grow">Starting…</span
     ><button hidden id="slicer">Open in slicer</button
-    ><span id="sessionStatus" role="status"></span><span id="dims"></span>
+    ><button id="commandQuick" title="Quick actions · Ctrl+K">Ctrl+K</button><span id="sessionStatus" role="status"></span><span id="dims"></span>
   </footer>
   <script src="three.js"></script>
   <style>
@@ -1085,7 +1105,7 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
 <dialog id="projectHub" aria-labelledby="hubTitle">
   <div class="hub-header">
     <div><h2 id="hubTitle">Projects</h2><p id="hubSummary" data-verbatim></p></div>
-    <div class="hub-actions"><button id="hubImport" data-icon="M2 18V5h7l3 3h10v10z M2 11h20">Open SCAD</button><button id="hubNew" class="hub-primary">＋ New project</button><button id="hubClose" aria-label="Close projects" title="Close projects">×</button></div>
+    <div class="hub-actions"><button id="hubImport" data-icon="M2 18V5h7l3 3h10v10z M2 11h20">Open SCAD</button><button id="hubPackImport">Import package</button><button id="hubNew" class="hub-primary">＋ New project</button><button id="hubClose" aria-label="Close projects" title="Close projects">×</button></div>
   </div>
   <div class="hub-toolbar">
     <input id="hubSearch" type="search" placeholder="Search projects or labels" aria-label="Search projects or labels" autocomplete="off">
@@ -1110,7 +1130,7 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
       <div class="hub-label-heading"><strong>Labels</strong><small>For finding projects</small></div>
       <div id="hubLabels"></div>
       <form id="hubTagForm"><input id="hubTag" maxlength="24" autocomplete="off" placeholder="Add label" aria-label="Add label"><button id="hubAddTag" type="submit" aria-label="Add label">＋</button></form>
-      <div class="hub-manage"><button id="hubRename">Rename project</button><button id="managerCopy">Duplicate saved project</button><button id="managerArchive">Archive</button></div>
+      <div class="hub-manage"><button id="hubRename">Rename project</button><button id="managerCopy">Duplicate saved project</button><button id="managerArchive">Archive</button><button id="hubPackExport" hidden>Export project package</button></div>
       <form id="hubRenameForm" hidden>
         <label for="managerName">Display name</label><input id="managerName" maxlength="80" autocomplete="off" required>
         <small>Renaming here does not move the SCAD file.</small>
@@ -1167,5 +1187,32 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
   <button id="stopPair">End session</button> <button id="hidePair">Keep connected</button></dialog>
   <dialog id="editBox" style="background:#19191b;border:0"><button id="closeEdit">Close</button><br><iframe id="editorPhoto" style="width:60vw;height:78vh;border:0"></iframe></dialog>
   <script src="peerjs.min.js"></script><script src="direct.js"></script><script src="qr.js"></script>
+  <dialog id="commandPalette" class="wb-dialog"><div class="wb-head"><strong>Quick actions</strong><button id="closePalette" aria-label="Close">×</button></div><input id="commandSearch" placeholder="Search actions…" aria-label="Search actions"><div id="commandResults"></div><small>↑ ↓ Navigate · Enter to run · Esc to close</small></dialog>
+  <dialog id="printLogDialog" class="wb-dialog"><div class="wb-head"><strong>Print history</strong><button id="closePrintLog" aria-label="Close">×</button></div><div class="wb-actions"><button id="newPrintLog">Record a print</button><button id="listPrintLog">View print history</button></div>
+    <div id="printRecordForm"><div id="printLogModel"></div><div class="wb-actions" id="printResultChoices"><button data-result="success">Successful</button><button data-result="failed">Failed</button><button data-result="testing">Test print</button></div><label>Notes<textarea id="printLogNotes" maxlength="2000" placeholder="What worked? What needs to change?"></textarea></label><label>Photo (optional)<input id="printLogPhoto" type="file" accept="image/*"></label><img id="printLogPreview" hidden alt="Print photo"><button id="savePrintLog" class="primary">Save print record</button></div>
+    <div id="printLogList" hidden></div><p id="printLogStatus" role="status"></p></dialog>
+  <style>
+    .workbench-panel{position:absolute;z-index:16;background:#1a1b1df5;border:1px solid #474548;border-radius:10px;padding:12px;box-shadow:0 10px 30px #0007;color:#fff0d6}
+    #versionRail{left:12px;right:12px;bottom:34px;max-height:46%;overflow:auto}
+    #inspectionPanel{top:64px;left:12px;width:min(360px,calc(100% - 24px));max-height:calc(100% - 110px);overflow:auto}
+    .wb-head{display:flex;align-items:center;gap:8px;margin-bottom:8px}.wb-head strong{font-size:15px}.wb-head button{margin-left:auto;padding:3px 9px}.wb-head span{font-size:11px;color:#b8aaa0}
+    .wb-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:8px 0}.wb-actions input:not([type=range]){flex:1;min-width:110px}.wb-actions button{white-space:normal}.wb-actions .selected,#versionCards .selected,#commandResults .selected,#printResultChoices .selected{background:#422c29;border-color:#ef7463}
+    #versionCards{display:flex;align-items:stretch;overflow-x:auto;gap:8px;padding:0 0 5px}
+    #versionCards button{width:125px;flex-shrink:0;text-align:left;overflow:hidden;padding:5px;white-space:normal;display:flex;flex-direction:column;gap:5px}
+    #versionCards img,.wb-preview-placeholder{width:100%;height:68px;object-fit:contain;background:#272729;border-radius:4px}
+    .wb-preview-placeholder{display:grid;place-items:center;color:#aaa29a;font-size:11px}
+    #versionPair{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0}#versionPair[hidden]{display:none}#versionPair figure{margin:0;display:grid;grid-template-columns:80px 1fr;align-items:center;gap:8px;font-size:12px}#versionPair img{width:80px;height:53px;object-fit:contain;background:#272729;border-radius:4px}#versionCards b{font-size:12px}#versionCards small{color:#c7bbb1;font-size:10px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
+    .wb-detail{font-size:12px;color:#c9bfb5;white-space:pre-wrap;overflow-wrap:anywhere;max-height:85px;overflow:auto}
+    .wb-range{display:flex;flex-wrap:wrap;gap:7px;align-items:center}.wb-range input{flex:1;min-width:80px}.wb-range output{min-width:63px;font-variant-numeric:tabular-nums}
+    #meshAudit{white-space:pre-wrap;line-height:1.55;font-size:13px;margin:6px 0}#wallAudit,#explodeInfo{font-size:12px;color:#d4c7b9}
+    .wb-dialog{width:min(580px,94vw);max-height:84vh;overflow:auto;color:#fff0d6;background:#1a1b1d;border:1px solid #484649;border-radius:12px;padding:18px}
+    .wb-dialog::backdrop{background:#0009;backdrop-filter:blur(4px)}
+    #commandSearch{width:100%;margin-bottom:8px}#commandResults{display:grid;gap:5px;max-height:50vh;overflow:auto}#commandResults button{text-align:left;display:flex;align-items:center;justify-content:space-between}#commandResults small{color:#b4a69e}
+    .wb-print{border-top:1px solid #444;margin:18px 0;padding-top:10px}.wb-print button{margin:0 5px 5px 0}
+    #printRecordForm textarea{width:100%;min-height:80px;resize:vertical;display:block;margin:5px 0 10px}#printRecordForm label{display:block;margin:10px 0}
+    #printLogPreview{max-width:180px;max-height:120px;object-fit:contain;display:block;margin:8px 0}#printLogPreview[hidden]{display:none}
+    #printLogList{display:grid;gap:8px;max-height:52vh;overflow:auto}#printLogList[hidden]{display:none}.print-log-row{padding:10px;background:#232325;border:1px solid #373638;border-radius:7px;display:grid;grid-template-columns:1fr auto;gap:6px}.print-log-row img{width:108px;max-height:100px;object-fit:contain;grid-column:2;grid-row:1/4}.print-log-row p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+    @media(max-width:900px){#view nav{gap:4px}#view nav button{padding:5px 6px;font-size:11px}#versionRail{left:5px;right:5px;padding:8px}.wb-actions button{font-size:12px}}
+  </style>
   <script src="i18n.js"></script><script src="app.js"></script><script src="flow.js"></script>
 </html>

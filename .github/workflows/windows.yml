@@ -55,6 +55,8 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           node tests/lab.cjs
           if ($LASTEXITCODE) { exit 1 }
+          node tests/workbench.cjs
+          if ($LASTEXITCODE) { exit 1 }
       - uses: actions/upload-artifact@v4
         with:
           name: Layouts
@@ -78,6 +80,13 @@ jobs:
             Capture.png
             Frizz.png
             Bone.png
+            Versions.png
+            VersionDiff.png
+            Section.png
+            Exploded.png
+            PrintAnalysis.png
+            Commands.png
+            PrintHistory.png
       - shell: pwsh
         run: |
           cargo test --locked
