@@ -622,7 +622,7 @@ function renderHubInspector(){
 }
 function selectHub(id){
  if(managing||!catalogItems().some(p=>p.id===id))return;
- if(hubSelected!==id){hubSelected=id;resetHubEditor();}
+ if(hubSelected!==id){hubSelected=id;resetHubEditor();$("hubInspector").scrollTop=0;if(!hubUndo)hubStatus();}
  for(const card of $("hubCards").children)card.setAttribute("aria-pressed",String(card.dataset.projectId===id));
  renderHubInspector();
 }
@@ -638,7 +638,7 @@ function renderProjectHub(){
  $("hubRecent").setAttribute("aria-pressed",String(hubSort==="recent"));$("hubAZ").setAttribute("aria-pressed",String(hubSort==="name"));
  $("hubGrid").setAttribute("aria-pressed",String(hubLayout==="grid"));$("hubList").setAttribute("aria-pressed",String(hubLayout==="list"));
  const root=$("hubCards"),scroll=$("hubLibrary").scrollTop;root.dataset.layout=hubLayout;root.replaceChildren();
- if(!items.some(p=>p.id===hubSelected)){hubSelected=items[0]?.id||null;resetHubEditor();}
+ if(!items.some(p=>p.id===hubSelected)){hubSelected=items[0]?.id||null;resetHubEditor();$("hubInspector").scrollTop=0;if(!managing&&!hubUndo)hubStatus();}
  for(const item of items){
    const card=add(root,"button");card.className="hub-card";card.type="button";card.dataset.projectId=item.id;
    card.setAttribute("aria-pressed",String(item.id===hubSelected));card.title=item.id;

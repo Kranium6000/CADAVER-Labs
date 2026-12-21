@@ -975,6 +975,16 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await p.click("#hubGrid");
     await p.locator("#hubCards .hub-card").filter({hasText:"Storage tray"}).click();
     await p.waitForFunction(()=>[...document.querySelectorAll("#hubCards img")].every(i=>i.complete&&i.naturalWidth>0));
+    assert(await p.locator("#hubPreview img").evaluate(img=>{
+      const frame=img.parentElement,box=frame.getBoundingClientRect(),image=img.getBoundingClientRect(),style=getComputedStyle(img);
+      return style.objectFit==="contain"&&style.position==="absolute"&&image.top>=box.top&&image.bottom<=box.bottom+.5&&image.width<=box.width+.5;
+    }),"Selected project thumbnail is clipped");
+    assert.equal(await p.locator("#hubInspector").evaluate(el=>el.scrollTop),0);
+    assert(await p.locator("#hubCards").evaluate(el=>{
+      const first=el.firstElementChild.getBoundingClientRect();
+      return [...el.children].filter(c=>Math.abs(c.getBoundingClientRect().top-first.top)<1)
+        .every(c=>Math.abs(c.getBoundingClientRect().height-first.height)<1);
+    }),"Uneven project card row");
     await p.screenshot({path:"Projects.png"});
     await p.click("#hubList");
     await p.screenshot({path:"ProjectsList.png"});
