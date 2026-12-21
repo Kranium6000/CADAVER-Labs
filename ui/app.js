@@ -1028,7 +1028,9 @@ function polishedBevel(shader){polishedBone.call(this,shader);bevelShader(shader
 function boneSurface(shader){
   softenShadow(shader);
   Object.assign(shader.uniforms,{grainAmount,bonePores,boneFibres,boneScatter});
-  shader.vertexShader="varying vec3 boneP;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\n boneP=position;");
+  // launch() and settle() deform position in-place. Keep every material
+  // lookup, including the baked thickness and crease fields, in rest space.
+  shader.vertexShader="attribute vec3 boneRest; varying vec3 boneP;\n"+shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\n boneP=boneRest;");
   shader.fragmentShader=`
     varying vec3 boneP;
     uniform float grainAmount,bonePores,boneFibres,boneScatter;
@@ -1282,6 +1284,11 @@ function style() {
   m.vertexColors = mesh.userData.diff || $("over").checked;
   m.color.set(m.vertexColors ? "white" : $("color").value);
   const bone=renderTier>=3&&$("finish").selectedIndex>=3&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked;
+  if(bone&&!mesh.geometry.attributes.boneRest){
+    const pos=mesh.geometry.attributes.position;
+    // Above the motion limit the position buffer is already immutable.
+    mesh.geometry.setAttribute("boneRest",pos.count>motionLimit?pos:pos.clone());
+  }
   bevelWidth.value=+$("bevel").value;
   $("bevelValue").textContent=bevelWidth.value.toFixed(2)+" mm";
   const bevel=renderTier>=3&&bevelWidth.value>0&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked&&!measuring&&!$("axis").selectedIndex&&!mesh.userData.draft;
@@ -1762,8 +1769,9 @@ function solids(g){
   }
   return [...groups.values()];
 }
+const motionLimit=300000;
 function motionPlan(before,after,speed){
-  if(Math.max(before.attributes.position.count,after.attributes.position.count)>300000)return [];
+  if(Math.max(before.attributes.position.count,after.attributes.position.count)>motionLimit)return [];
   const old=solids(before), parts=solids(after);
   if(old.length*parts.length>65536)return [];
   const pairs=[];
@@ -1845,8 +1853,8 @@ function settle(oldBox, lastBox, geometry, rate=1, onComplete=null, plan=null) {
   const end = geometry.boundingBox;
   const span = end.getSize(new V()).length();
   const attr = geometry.attributes.position;
-  if (!span || attr.count > 300000) return;
-  const speed=releaseSpeed,source=attr.array.slice(),floorZ=end.min.z;
+  if (!span || attr.count > motionLimit) return;
+  const speed=releaseSpeed,source=geometry.attributes.boneRest?.array??attr.array.slice(),floorZ=end.min.z;
   if(!plan){
     // Effects preview simulates the same relative resize on each solid.
     const prev=geometry.clone(), pos=prev.attributes.position;
@@ -2018,7 +2026,7 @@ function launch(origin, targetMesh) {
   const plan=motionPlan(origin.geometry,targetMesh.geometry,releaseSpeed);
   const travel=plan.length>0;
   const duration=travel?175-62*releaseSpeed:165;
-  const pos=origin.geometry.attributes.position, original=travel?pos.array.slice():null;
+  const pos=origin.geometry.attributes.position, original=travel?(origin.geometry.attributes.boneRest?.array??pos.array.slice()):null;
   origin.frustumCulled=false;
   const oldMat = origin.material, newMat = targetMesh.material;
   const opacity = newMat.opacity, transparent = newMat.transparent;
@@ -2892,7 +2900,7 @@ function testImpact(){
   clearTimeout(fxTimer);
   clearTimeout(replayTimer);
   if(!mesh?.visible || busy || mesh.userData.diff || measuring || still.matches ||
-      $("over").checked || $("axis").selectedIndex || mesh.geometry.attributes.position.count>300000 ||
+      $("over").checked || $("axis").selectedIndex || mesh.geometry.attributes.position.count>motionLimit ||
       !($("chips").checked || $("dust").checked || $("flex").checked)){
     cancelTests();
     msg("Impact needs an idle solid up to 100k triangles, motion enabled and inspection modes off.");

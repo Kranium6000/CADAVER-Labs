@@ -1,1 +1,1 @@
-Fix triangular gaps in preview bevels around rounded rims. Continue the highlight across smooth triangle fans without modifying the exported geometry.
+Anchor bone grain, pores, carving and patina to the moving surface during the approach and spring motion. Preview only.

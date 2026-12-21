@@ -103,6 +103,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
       if(!floorShader.fragmentShader.includes("gl_FragColor.a+="))throw Error("Missing floor alpha dither");
       const solid={uniforms:{...T.ShaderLib.standard.uniforms},vertexShader:T.ShaderLib.standard.vertexShader,fragmentShader:T.ShaderLib.standard.fragmentShader};
       boneSurface(solid);
+      if(!solid.vertexShader.includes("boneP=boneRest;"))throw Error("Bone uses animated coordinates");
       if(!solid.fragmentShader.includes("studioSpin * reflectVec"))throw Error("Studio reflection not linked");
       for(const token of ["dot(depthSlope,delta)","gl_FragColor.rgb+=","float growth="])
         if(!solid.fragmentShader.includes(token))throw Error("Missing shader stage "+token);
@@ -184,6 +185,18 @@ const fs=require("fs"), assert=require("node:assert/strict");
       display(next,false);
       const plan=motionPlan(old,mesh.geometry,.6);
       if(plan.length!==1||plan[0].delta.z<=0)throw Error("Expected only tray to grow: "+plan.length);
+      // Sample both animation phases deterministically, even on a slow GPU.
+      function checkRest(g,move){
+        const {position,boneRest}=g.attributes,base=position.array.slice();
+        if(!boneRest||boneRest.array===position.array)throw Error("Missing independent rest coordinates");
+        try{
+          move(base,position.array);
+          if(!base.some((v,i)=>Math.abs(v-position.array[i])>.001))throw Error("Stationary test frame");
+          if(base.some((v,i)=>v!==boneRest.array[i]))throw Error("Material slid during motion");
+        }finally{position.array.set(base);position.needsUpdate=true;}
+      }
+      checkRest(old,(base,out)=>approach(plan,base,out,.5));
+      checkRest(mesh.geometry,(base,out)=>recoil(plan,base,.6).apply(out,.03));
       const positions=mesh.geometry.attributes.position.array.slice();
       await new Promise(resolve=>setTimeout(resolve,950));
       stopMotion?.();
@@ -280,6 +293,17 @@ const fs=require("fs"), assert=require("node:assert/strict");
     });
     const carvedView=await p.locator("#view").screenshot();
     assert(!polishedView.equals(carvedView),"Carving has no visible effect");
+    // Track the same point during a 4 mm translation of the vertices.
+    await p.evaluate(()=>{
+      const pos=mesh.geometry.attributes.position;
+      for(let j=0;j<pos.count;j++)pos.array[3*j]+=4;
+      pos.needsUpdate=true;target.x+=4;draw();
+    });
+    const translatedView=await p.locator("#view").screenshot();
+    await p.evaluate(()=>{
+      const {position,boneRest}=mesh.geometry.attributes;
+      position.array.set(boneRest.array);position.needsUpdate=true;target.x-=4;draw();
+    });
     const rimPose=await p.evaluate(()=>{
       const previous=[zoom,yaw,pitch,...target.toArray()];
       zoom=35;yaw=Math.PI/4;pitch=.47;target.set(56.25,-35.25,30);draw();
@@ -302,9 +326,9 @@ const fs=require("fs"), assert=require("node:assert/strict");
     const rimView=await p.locator("#view").screenshot();
     await p.evaluate(([z,y,t,...point])=>{zoom=z;yaw=y;pitch=t;target.fromArray(point);draw();},rimPose);
     const comparison=await browser.newPage();
-    await comparison.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*4})));
+    await comparison.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*5})));
     await comparison.setContent('<style>body{margin:0}img{display:block}</style>'+
-      [polishedView,carvedView,oldRim,rimView].map(b=>'<img src="data:image/png;base64,'+b.toString("base64")+'">').join(""));
+      [polishedView,carvedView,translatedView,oldRim,rimView].map(b=>'<img src="data:image/png;base64,'+b.toString("base64")+'">').join(""));
     await comparison.locator("body").screenshot({path:"Frizz.png"});
     await comparison.close();
     await p.evaluate(()=>{zoom=1.1;box.getCenter(target);draw();});
