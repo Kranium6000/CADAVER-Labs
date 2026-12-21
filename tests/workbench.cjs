@@ -10,7 +10,7 @@ const fs=require("fs"),assert=require("node:assert/strict"),path=require("node:p
    const errors=[];p.on("pageerror",e=>errors.push(e.message));
    await p.route("http://127.0.0.1/**",async route=>{
      const r=route.request(),key=new URL(r.url()).pathname.slice(1);
-     if(["","i18n.js","app.js","flow.js","three.js","qr.js","peerjs.min.js","direct.js"].includes(key))return route.fulfill({path:"ui/"+(key==="three.js"?"three.min.js":key||"index.html")});
+     if(["","i18n.js","inspection-i18n.js","views.js","app.js","flow.js","three.js","qr.js","peerjs.min.js","direct.js"].includes(key))return route.fulfill({path:"ui/"+(key==="three.js"?"three.min.js":key||"index.html")});
      if(key==="portrait.png")return route.fulfill({contentType:"image/png",body:ico.subarray(ico.readUInt32LE(18),ico.readUInt32LE(18)+ico.readUInt32LE(14))});
      if(key==="init")return route.fulfill({json:{id:"fixture",revision:"r1",name:"Tray",code,variants:{},projects:[{id:"fixture",name:"Tray"}],effects:{labs:{quality:"3",progressive:false,contactAO:"0"}}}});
      if(key==="lab-status")return route.fulfill({json:{connected:false}});

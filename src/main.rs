@@ -797,6 +797,8 @@ fn main() -> Result<()> {
             "direct.js" => ("text/javascript",include_bytes!("../ui/direct.js").to_vec()),
             "qr.js" => ("text/javascript",include_bytes!("../ui/qr.js").to_vec()),
             "flow.js" => ("text/javascript",include_bytes!("../ui/flow.js").to_vec()),
+            "inspection-i18n.js" => ("text/javascript", include_bytes!("../ui/inspection-i18n.js").to_vec()),
+            "views.js" => ("text/javascript", include_bytes!("../ui/views.js").to_vec()),
             "i18n.js" => ("text/javascript", include_bytes!("../ui/i18n.js").to_vec()),
             "app.js" => ("text/javascript", include_bytes!("../ui/app.js").to_vec()),
             "three.js" => (

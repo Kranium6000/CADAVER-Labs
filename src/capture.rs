@@ -119,7 +119,9 @@ pub fn transcribe(dir:&std::path::Path,id:&str,lang:&str)->Result<Value>{
     let obj:Value=serde_json::from_slice(&bytes)?;
     let mut lines=Vec::new();
     for row in obj["transcription"].as_array().ok_or("Missing transcript")?{
-        lines.push(format!("[{:.1}s] {}",row["offsets"]["from"].as_f64().unwrap_or_default()/1000.,row["text"].as_str().unwrap_or("").trim()));
+        let text=row["text"].as_str().unwrap_or("").trim();
+        if text.is_empty()|| (text.starts_with('[')&&text.ends_with(']')) || (text.starts_with('(')&&text.ends_with(')')) {continue;}
+        lines.push(format!("[{:.1}s] {}",row["offsets"]["from"].as_f64().unwrap_or_default()/1000.,text));
     }
     let result=json!({"text":lines.join("\n")});
     fs::write(cache,serde_json::to_vec(&result)?)?;
@@ -142,14 +144,15 @@ fn listen(dir:PathBuf,ip:Ipv4Addr)->Result<String>{
             let header=|k:&'static str|r.headers().iter().find(|h|h.field.equiv(k)).map(|h|h.value.as_str()).unwrap_or("");
             if header("Host")!=host || !valid(){let _=r.respond(Response::empty(403));continue;}
             if r.url()=="/" && r.method().as_str()=="GET"{
-                let _=r.respond(Response::from_string(include_str!("../ui/capture.html"))
+                let _=r.respond(Response::from_string(include_str!("../ui/capture-local.html"))
                    .with_header(Header::from_bytes("Content-Type","text/html; charset=utf-8").unwrap())
                    .with_header(Header::from_bytes("Cache-Control","no-store").unwrap())
                    .with_header(Header::from_bytes("X-Frame-Options","DENY").unwrap()));
                 continue;
             }
-            if r.url()=="/i18n.js" && r.method().as_str()=="GET"{
-                let _=r.respond(Response::from_data(include_bytes!("../ui/i18n.js").to_vec())
+            if matches!(r.url(),"/i18n.js"|"/inspection-i18n.js"|"/views.js") && r.method().as_str()=="GET"{
+                let js:&[u8]=match r.url(){"/views.js"=>include_bytes!("../ui/views.js"),"/inspection-i18n.js"=>include_bytes!("../ui/inspection-i18n.js"),_=>include_bytes!("../ui/i18n.js")};
+                let _=r.respond(Response::from_data(js.to_vec())
                     .with_header(Header::from_bytes("Content-Type","text/javascript").unwrap()));
                 continue;
             }

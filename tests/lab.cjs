@@ -13,7 +13,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
     p.on("console",m=>{if(/Shader Error|VALIDATE_STATUS false/.test(m.text()))errors.push(m.text());});
     await p.route("http://127.0.0.1/**",route=>{
       const r=route.request(), key=new URL(r.url()).pathname.slice(1);
-      if(["","i18n.js","app.js","flow.js","three.js","qr.js","peerjs.min.js","direct.js","capture.html"].includes(key)) return route.fulfill({path:"ui/"+(key==="three.js"?"three.min.js":key||"index.html")});
+      if(["","i18n.js","inspection-i18n.js","views.js","app.js","flow.js","three.js","qr.js","peerjs.min.js","direct.js","capture.html"].includes(key)) return route.fulfill({path:"ui/"+(key==="three.js"?"three.min.js":key||"index.html")});
       if(key==="portrait.png") return route.fulfill({contentType:"image/png",body:ico.subarray(ico.readUInt32LE(18),ico.readUInt32LE(18)+ico.readUInt32LE(14))});
       if(key==="lab-logout"){connected=false;return route.fulfill({json:{}});}
       if(key==="lab-status")return route.fulfill({json:{connected}});
@@ -1072,6 +1072,30 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await p.waitForFunction(()=>document.getElementById("speechText").value==="Automatic");
     assert.equal(await p.inputValue("#briefText"),"Manual instructions");
     assert(await p.isEnabled("#draftBrief"));
+    await p.click("#exitVideo");
+    let inspected;
+    await p.route("**/lab-brief",r=>{inspected=r.request().postDataJSON();return r.fulfill({json:{note:"Observed: a storage tray with a raised side. Missing: underside and verified dimensions."}});});
+    const captured=JSON.parse(fs.readFileSync("CaptureTestFrames.json","utf8"));
+    const recommended=captured.flatMap((f,i)=>f.recommended?[i]:[]);
+    // Retain a known alternative even when a short clip recommends every view.
+    const extra={...captured[captured.length-1],recommended:false};
+    const all=[...captured,extra];
+    await p.evaluate(frames=>reviewVideo("silent-clip",{silent:true,frames}),all);
+    assert.equal(await p.inputValue("#speechText"),"");
+    assert.equal(await p.locator("#videoFrames button:visible").count(),recommended.length);
+    assert(await p.isEnabled("#draftBrief"));
+    await p.click("#allViews");
+    assert.equal(await p.locator("#videoFrames button:visible").count(),all.length);
+    await p.locator("#videoFrames button").last().click();
+    assert.equal(await p.locator("#videoFrames [aria-pressed=true]").count(),recommended.length+1);
+    await p.click("#recommendedViews");
+    assert.equal(await p.locator("#videoFrames [aria-pressed=true]").count(),recommended.length);
+    await p.click("#draftBrief");
+    await p.waitForFunction(()=>document.querySelector("#briefText").value.startsWith("Observed:"));
+    assert.deepEqual(inspected.frames,recommended);
+    assert.equal(inspected.transcript,"");
+    assert(await p.isEnabled("#useBrief"));
+    await p.screenshot({path:"InspectCapture.png"});
     assert.deepEqual(errors,[]);
   } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

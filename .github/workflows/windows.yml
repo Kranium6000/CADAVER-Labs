@@ -49,6 +49,10 @@ jobs:
           if ($LASTEXITCODE) { exit 1 }
           & .\OpenSCAD-2026.12.14-x86-64/openscad.com --backend Manifold --export-format binstl -D height=50 -o raised.stl Tray.scad
           if ($LASTEXITCODE) { exit 1 }
+          node tests/views.cjs
+          if ($LASTEXITCODE) { exit 1 }
+          node tests/capture-views.cjs
+          if ($LASTEXITCODE) { exit 1 }
           node tests/mass.cjs
           if ($LASTEXITCODE) { exit 1 }
           node tests/frizz.cjs
@@ -78,6 +82,7 @@ jobs:
             Settings.png
             Tour.png
             Capture.png
+            InspectCapture.png
             Frizz.png
             Bone.png
             Versions.png

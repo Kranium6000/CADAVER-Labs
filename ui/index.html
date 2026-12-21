@@ -503,7 +503,7 @@ body.intake #settingsButton,body.final #settingsButton{margin-left:auto}
 #videoReview #speechStatus{color:#ffb9a2}
 #videoReview button{white-space:normal}
 #videoReview textarea{min-height:85px}
-#videoReview #videoStill{height:19vh!important}
+#videoReview #videoStill{height:clamp(155px,28vh,330px)!important}
 @media(max-width:1100px){header button{font-size:12px;padding:7px}header button svg{display:none}#steps button{padding:0 12px}}
 @media(max-width:850px){#workflow .columns{grid-template-columns:1fr}#steps button{font-size:13px;padding:0 6px}}
 #workflow #start{display:grid;grid-template-columns:clamp(175px,22vw,280px) minmax(0,680px);gap:clamp(24px,5vw,80px);max-width:1100px;margin:3vh auto}
@@ -1158,26 +1158,37 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
 <dialog id="videoReview" style="background:#19191b;color:ivory;width:min(820px,94vw);border:1px solid #474747;border-radius:12px;padding:20px">
 <style>
 #videoReview textarea{width:100%;background:#27272a;color:ivory;padding:10px;font:14px/1.45 Segoe UI,sans-serif;resize:vertical;min-height:110px}
-#videoFrames{display:flex;gap:8px;overflow-x:auto;margin:12px 0}
-#videoFrames button{display:block;flex:none;padding:4px}
-#videoFrames img{display:block;width:94px;height:68px;object-fit:contain}
-#videoFrames [aria-pressed=true]{border:2px solid #ff6656}
+#videoFrames{display:grid;grid-template-columns:repeat(auto-fill,minmax(94px,1fr));gap:7px;max-height:204px;overflow:auto;margin:8px 0;padding-right:3px}
+#videoFrames button{display:block;padding:4px;min-width:0}#videoFrames button[hidden]{display:none}
+#videoFrames img{display:block;width:100%;height:65px;object-fit:contain}
+#videoFrames [aria-pressed=true]{border:2px solid #ff6656;background:#3a2826}
+#videoFrames button{border:2px solid #3c3b3d;position:relative}
+#videoReview .view-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:8px 0}
+#videoReview .view-controls p{margin:0;flex:1}#videoReview .view-controls [aria-pressed=true]{border-color:#f57665;background:#402b28}
+#videoReview details{padding:10px 0;border-top:1px solid #414145;margin-top:8px}
+#videoReview details summary{cursor:pointer;margin-bottom:8px}
+#videoReview #briefText{min-height:180px}
+#videoReview #viewTime{position:absolute;bottom:8px;left:8px;padding:4px 8px;border-radius:4px;background:#171719c9;color:ivory;font-size:12px;font-variant-numeric:tabular-nums}
 #videoReview p{font-size:13px;color:#d1c7bb}
 </style>
-<button id="exitVideo" style="float:right">Close</button><h2>Review video</h2><h3>1 · Check frames and transcript</h3>
+<button id="exitVideo" style="float:right">Close</button><h2>Inspect capture</h2><h3>1 · Review selected views</h3>
 <div id="speechWait" hidden>
 <span id="speechClock" aria-hidden="true"></span><strong id="speechPhase" role="status"></strong>
 <progress aria-labelledby="speechPhase"></progress>
 <small id="speechHint"></small><button id="manualSpeech">Type transcript instead</button>
 </div>
-<img id="videoStill" style="width:100%;height:25vh;object-fit:contain;background:#111">
+<div style="position:relative"><img id="videoStill" alt="Selected video frame" style="width:100%;height:29vh;object-fit:contain;background:#111"><output id="viewTime"></output></div>
+<div class="view-controls"><p id="viewSummary" role="status"></p><button id="recommendedOnly" aria-pressed="true">Recommended</button><button id="allViews" aria-pressed="false">All views</button><button id="recommendedViews" title="Restore recommended views">Reset selection</button></div>
 <div id="videoFrames"></div>
-<p>Click frames to include or exclude them. Check the spoken measurements below. Click a timestamp to preview the closest frame.</p>
-<textarea id="speechText" placeholder="Transcript · edit uncertain measurements here"></textarea>
-<p id="speechStatus" role="status"></p>
-<label id="languageLabel">Spoken language <select id="language"><option value="auto">Auto-detect</option></select></label> <button id="speechRetry">Transcribe locally</button> <button id="draftBrief" class="primary">Draft instructions with Codex →</button>
-<p>Drafting sends the transcript and selected frames to Codex. Audio stays on this PC.</p><h3>2 · Add instructions to your project</h3><button id="copyTranscript">Use transcript instead</button>
-<textarea id="briefText" placeholder="Editable instructions"></textarea>
+<p>Selected for sharpness and visual variation. Click any frame to include or exclude it. Rotate to show missing sides in a follow-up capture if needed.</p>
+<details id="transcriptPanel" open><summary>Transcript / notes (optional)</summary>
+<textarea id="speechText" placeholder="Add context or correct spoken measurements"></textarea>
+<label id="languageLabel">Spoken language <select id="language"><option value="auto">Auto-detect</option></select></label> <button id="speechRetry">Transcribe locally</button>
+</details>
+<div class="view-controls"><button id="draftBrief" class="primary">Inspect object with Codex →</button><p id="speechStatus" role="status"></p></div>
+<p>Selected views and optional transcript are sent to Codex. Audio stays on this PC. No dimensions are calculated from images.</p><h3>2 · Review findings</h3>
+<textarea id="briefText" placeholder="What is visible? What is uncertain? What else should be captured or measured?"></textarea>
+<button id="copyTranscript">Use transcript instead</button>
 <button id="useBrief">Add to message</button> <button id="videoMeasurement">Save selected text as measurement</button>
 </dialog>
 <dialog id="pairBox" style="background:#19191b;color:ivory;width:335px;border:1px solid #555;border-radius:12px">
@@ -1214,5 +1225,5 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
     #printLogList{display:grid;gap:8px;max-height:52vh;overflow:auto}#printLogList[hidden]{display:none}.print-log-row{padding:10px;background:#232325;border:1px solid #373638;border-radius:7px;display:grid;grid-template-columns:1fr auto;gap:6px}.print-log-row img{width:108px;max-height:100px;object-fit:contain;grid-column:2;grid-row:1/4}.print-log-row p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
     @media(max-width:900px){#inspectionPanel{top:86px;max-height:calc(100% - 130px)}#view nav{gap:4px}#view nav button{padding:5px 6px;font-size:11px}#versionRail{left:5px;right:5px;padding:8px}.wb-actions button{font-size:12px}}
   </style>
-  <script src="i18n.js"></script><script src="app.js"></script><script src="flow.js"></script>
+  <script src="inspection-i18n.js"></script><script src="views.js"></script><script src="app.js"></script><script src="flow.js"></script>
 </html>

@@ -3972,7 +3972,11 @@ async function reviewVideo(id,data){
  const wait=$("speechWait");
  wait.hidden=true;
  dialog.onclose=()=>{clearInterval(timer);job++;draftJob?.cancel();};
- const selected=new Set(stored.frames??data.frames.map((_,i)=>i).filter(i=>i%Math.ceil(data.frames.length/20)===0));
+ const recommended=await CaptureViews.recommendFrames(data.frames);
+ if(epoch!==videoSession||projectEpoch!==photoEpoch)return;
+ const selected=new Set((stored.frames??recommended).filter(i=>Number.isInteger(i)&&i>=0&&i<data.frames.length));
+ $("transcriptPanel").open=!data.silent||!!stored.text;
+
  let saving=Promise.resolve();
  function save(){
    const data={text:text.value,brief:brief.value,frames:[...selected]};
@@ -3982,14 +3986,25 @@ async function reviewVideo(id,data){
  let measurementField=text;
  text.onfocus=()=>{measurementField=text;};brief.onfocus=()=>{measurementField=brief;};
  text.oninput=brief.oninput=()=>{save();update();};
- const preview=i=>$("videoStill").src=data.frames[i].image;
+ const preview=i=>{const f=data.frames[i];if(!f)return;$("videoStill").src=f.image;$("viewTime").textContent=f.time.toFixed(1)+" s";};
  const buttons=$("videoFrames");buttons.replaceChildren();
+ let showAll=false;
+ function filterViews(){
+   Array.from(buttons.children).forEach((b,i)=>b.hidden=!showAll&&!recommended.includes(i)&&!selected.has(i));
+   $("recommendedOnly").setAttribute("aria-pressed",String(!showAll));
+   $("allViews").setAttribute("aria-pressed",String(showAll));
+ }
+ $("recommendedOnly").onclick=()=>{showAll=false;filterViews();};
+ $("allViews").onclick=()=>{showAll=true;filterViews();};
  function update(){
-   status.textContent=selected.size+" / 24 frames selected";
+   filterViews();
+   $("viewSummary").textContent=selected.size+" / "+data.frames.length+" views selected";
+   status.textContent=activity?"":selected.size||text.value.trim()?"Ready to inspect":"Select a view or add notes.";
    const drafting=activity==="draft";
    text.disabled=$("language").disabled=$("speechRetry").disabled=!!activity;
    brief.disabled=buttons.inert=drafting;
-   $("draftBrief").disabled=!!activity||selected.size>24||!text.value.trim();
+   $("recommendedViews").disabled=$("recommendedOnly").disabled=$("allViews").disabled=drafting;
+   $("draftBrief").disabled=!!activity||selected.size>24||(!selected.size&&!text.value.trim());
    $("copyTranscript").disabled=!!activity||!text.value.trim();
    $("videoMeasurement").disabled=!!activity;
    $("useBrief").disabled=drafting||!brief.value.trim();
@@ -4000,17 +4015,24 @@ async function reviewVideo(id,data){
  data.frames.forEach((f,i)=>{
   const b=add(buttons,"button","");add(b,"img","").src=f.thumb;add(b,"span",f.time.toFixed(1)+" s");
   b.setAttribute("aria-pressed",selected.has(i));
+  if(recommended.includes(i))b.title="Recommended view";
   b.onmouseenter=b.onfocus=()=>preview(i);
   b.onclick=()=>{
    preview(i);if(selected.has(i))selected.delete(i);else selected.add(i);
    b.setAttribute("aria-pressed",selected.has(i));update();save();
   };
  });
+ $("recommendedViews").onclick=()=>{
+  selected.clear();recommended.forEach(i=>selected.add(i));showAll=false;
+  [...buttons.children].forEach((b,i)=>b.setAttribute("aria-pressed",selected.has(i)));
+  if(recommended.length)preview(recommended[0]);update();save();
+ };
  text.onclick=()=>{
   const match=text.value.slice(0,text.selectionStart).split("\n").pop().match(/\[([\d.]+)s\]/);
   if(!match)return;
   const t=+match[1];
   const i=data.frames.reduce((best,f,i)=>Math.abs(f.time-t)<Math.abs(data.frames[best].time-t)?i:best,0);
+  if(buttons.children[i].hidden){showAll=true;filterViews();}
   preview(i);buttons.children[i].scrollIntoView({block:"nearest",inline:"center"});
  };
  $("exitVideo").onclick=()=>dialog.close();
@@ -4034,17 +4056,17 @@ async function reviewVideo(id,data){
   msg.value=next;if(stageIndex===1){dirtyReview();$("reviewStatus").textContent="Video instructions added. Analyze references when ready.";}dialog.close();msg.focus();
  };
  async function run(local){
-  if(!local&&!text.value.trim()){status.textContent="Add a transcript first.";return;}
+  if(!local&&!selected.size&&!text.value.trim()){status.textContent="Select a view or add notes.";return;}
   if(local&&text.value&&!confirm(Locale.translate("Replace your edited transcript?")))return;
   if(activity)return;
   const token=++job,active=()=>live()&&token===job;
   activity=local?"speech":"draft";update();
-  $("speechPhase").textContent=local?"Preparing audio on this PC…":"Drafting instructions in Codex…";
+  $("speechPhase").textContent=local?"Preparing audio on this PC…":"Inspecting selected views with Codex…";
   $("speechHint").textContent=local?
-   "Transcript editing and drafting unlock when transcription finishes. You can select frames or write instructions below.":
-   "Editing is paused while Codex uses your transcript and selected frames.";
+   "You can select views while speech is processed, or skip transcription to inspect the object now.":
+   "Editing is paused while Codex studies the selected views and optional notes.";
   $("manualSpeech").hidden=false;$("manualSpeech").disabled=false;
-  $("manualSpeech").textContent=local?"Type transcript instead":"Cancel request";
+  $("manualSpeech").textContent=local?"Skip transcription":"Cancel request";
   wait.hidden=false;
   const started=Date.now();
   function tick(){
@@ -4055,8 +4077,8 @@ async function reviewVideo(id,data){
   $("manualSpeech").onclick=()=>{
     if(!active())return;
     if(!local){$("manualSpeech").disabled=true;draftJob?.cancel();return;}
-    job++;finish();text.focus();
-    status.textContent="Manual entry · Any pending transcription result will be ignored.";
+    job++;finish();$("draftBrief").focus();
+    status.textContent="Transcription skipped · Ready for visual inspection.";
   };
   let feedback="";
   try{
@@ -4073,7 +4095,7 @@ async function reviewVideo(id,data){
    if(!active())return;
    if(local){text.value=result.text||"";Locale.sample(text.value);}else brief.value=result.note;
    save();
-   if(local&&!text.value.trim())feedback="No speech found. Enter the measurements manually.";
+   if(local&&!text.value.trim())feedback="No speech found. Inspect the selected views without narration.";
   }catch(e){feedback=e.message;}
   finally{
     if(active()){
@@ -4084,9 +4106,9 @@ async function reviewVideo(id,data){
   }
  }
  $("speechRetry").onclick=()=>run(true);$("draftBrief").onclick=()=>run(false);
- preview(0);update();dialog.showModal();
+ preview(recommended[0]??0);update();dialog.showModal();
  $("languageLabel").hidden=$("speechRetry").hidden=!!data.silent;
- if(data.silent)status.textContent="Frames only · type the measurements and instructions above.";
+ if(data.silent)status.textContent="No narration · Ready for visual inspection.";
  else if(!text.value)run(true);
 }
 
