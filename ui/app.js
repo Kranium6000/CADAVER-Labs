@@ -141,12 +141,31 @@ const shadowKernel=T.ShaderChunk.shadowmap_pars_fragment.replace(
       // cylindrical facets, independent of the procedural pore normals.
       facing=dot(normalize(vNormal),directionalLights[0].direction)*(gl_FrontFacing?1.:-1.);
     #endif
+    #ifdef CAD_ROUNDED
+      // The shadow map represents the unmodified solid. Evaluate its
+      // visibility on the outer hull, with a continuous normal and bias.
+      if(surfaceBlend>0.){
+        vec3 keyN=mat3(viewMatrix)*surfaceN*(gl_FrontFacing?1.:-1.);
+        facing=dot(keyN,directionalLights[0].direction);
+        vec3 projN=mat3(rimShadowMatrix)*surfaceN;
+        vec3 oldN=inverseTransformDirection(normalize(vNormal),viewMatrix);
+        vec3 shift=mat3(rimShadowMatrix)*(surfaceN-oldN)*directionalLightShadows[0].shadowNormalBias;
+        sampleCell+=shift.xy*shadowMapSize;
+        shadowCoord.z+=shift.z;
+        float interior=smoothstep(0.,.65,surfaceBlend);
+        incidence=mix(incidence,facing,interior);
+        // Shadow depth increases away from the light. Orient the
+        // projected plane consistently before interpolating its slope.
+        vec3 receiverN=-vec3(projN.xy*unitDepth*(1.36/2.30),projN.z);
+        plane=mix(plane/max(length(plane),1.e-12),normalize(receiverN),interior);
+      }
+    #endif
     float coverage=smoothstep(-.075,.075,facing);
     // Behind the receiver, a tap samples the opposite wall. At tangency
     // the footprint is singular. Use the angular coverage in both cases.
     // Below 2.6% projected coverage a seven-texel footprint spans over
     // 269 surface texels. On narrow ledges it straddles both boundaries.
-    if(incidence<=.026||coverage<=0.)return coverage;
+    if(incidence<=.026||coverage<=0.||plane.z<=0.)return coverage;
     vec2 depthSlope=-plane.xy/plane.z;
     // Estimate blocker separation in the directional light's depth range.
     // Contacts retain the smooth texel kernel. Distant shadows spread out.
@@ -1020,15 +1039,20 @@ function polishedBone(shader){
       return texture2D(stainMap,(144.*tile+xy+.5)/1728.);
     }
   `+shader.fragmentShader.replace("float relief=bundles",`
-    vec3 loc=clamp((boneP-stainLow)*stainScale,vec3(0.),vec3(143.));
+    #ifdef CAD_ROUNDED
+      vec3 materialNormal=surfaceN;
+    #else
+      vec3 materialNormal=normalize(cutNormal);
+    #endif
+    vec3 loc=clamp((materialPoint-stainLow)*stainScale,vec3(0.),vec3(143.));
     float layer=floor(loc.z);
     vec4 creaseData=mix(stainSlice(loc.xy,layer),stainSlice(loc.xy,min(143.,layer+1.)),fract(loc.z));
     // Reject creases lying behind a parallel face (e.g. raised text).
     vec3 creaseOffset=(255.*creaseData.rgb-128.)/40.;
-    float separation=abs(dot(creaseOffset,normalize(cutNormal)));
+    float separation=abs(dot(creaseOffset,materialNormal));
     float sheltered=patchContact*creaseData.a*(1.-smoothstep(.035,.31,separation));
     float patina=clamp(stainAmount*sheltered*(1.13+.33*marrow+.21*growth),0.,1.);
-    float endGrain=abs(dot(normalize(cutNormal),axisBone));
+    float endGrain=abs(dot(materialNormal,axisBone));
     float cutTone=smoothstep(.15,.95,endGrain+.16*marrow);
     pitDepth*=.085+.4*patina;
     bundles*=.22+.35*patina;
@@ -1036,7 +1060,7 @@ function polishedBone(shader){
     diffuseColor.rgb*=mix(vec3(1.),vec3(.68,.49,.32),patina);
     float tool=0.;
     if(strokeStrength>0. && footprint<1.2){
-      vec3 nCut=normalize(cutNormal);
+      vec3 nCut=materialNormal;
       vec3 weights=abs(vec3(dot(nCut,crossBone),dot(nCut,cross(axisBone,crossBone)),dot(nCut,axisBone)));
       weights*=weights;weights*=weights;
       weights/=max(dot(weights,vec3(1.)),.001);
@@ -1064,10 +1088,10 @@ function polishedBone(shader){
     "roughnessFactor=clamp(roughnessFactor+.11*tool+.32*patina+.045*cutTone+")
     .replace(".32,.96);",".19,.96);")
     .replace("vec3 high=max(outgoingLight",`
-      vec3 shadowPoint=(rimProjection*vec4(boneP,1.)).xyz*.5+.5;
-      float backFace=max(0.,-dot(normalize(cutNormal),rimAxis));
+      vec3 shadowPoint=(rimProjection*vec4(materialPoint,1.)).xyz*.5+.5;
+      float backFace=max(0.,-dot(materialNormal,rimAxis));
       if(backFace>.001 && boneScatter>0.){
-        vec3 rimN=normalize(mat3(rimProjection)*cutNormal);
+        vec3 rimN=normalize(mat3(rimProjection)*materialNormal);
         vec3 transmissionRGB=rimTransmission(shadowPoint,rimN,samplePhase);
         outgoingLight+=diffuseColor.rgb*transmissionRGB*vec3(.25,.20,.16)*
           boneScatter*backFace*(1.-.6*patina);
@@ -1107,16 +1131,21 @@ function boneSurface(shader){
     }
   `+shader.fragmentShader.replace("#include <color_fragment>",`
     #include <color_fragment>
-    float footprint=length(fwidth(boneP));
+    #ifdef CAD_ROUNDED
+      vec3 materialPoint=surfaceP;
+    #else
+      vec3 materialPoint=boneP;
+    #endif
+    float footprint=length(fwidth(materialPoint));
     // Bounded 3D domain warp in model millimetres. A varying rotation
     // about the origin used to stretch grain on distant parts of a model.
     mat3 turn=mat3(.8,.6,0.,-.48,.64,.6,.36,-.48,.8);
-    vec3 broad=turn*boneP;
+    vec3 broad=turn*materialPoint;
     float growth=boneNoise(broad*.063+12.7)-.5;
     float grainBend=boneNoise(broad.yzx*.119-7.3)-.5;
     vec3 axisBone=normalize(vec3(.39,.23,1.));
     vec3 crossBone=normalize(cross(axisBone,vec3(0.,1.,0.)));
-    vec3 fibresP=vec3(dot(boneP,crossBone),dot(boneP,cross(axisBone,crossBone)),dot(boneP,axisBone));
+    vec3 fibresP=vec3(dot(materialPoint,crossBone),dot(materialPoint,cross(axisBone,crossBone)),dot(materialPoint,axisBone));
     fibresP.xy+=vec2(growth,grainBend)*vec2(1.42,.84);
     float marrow=boneNoise(fibresP*vec3(.38,.4,.105)+3.6)-.5;
     float vein=.5+.68*marrow+.54*growth;
@@ -1135,7 +1164,7 @@ function boneSurface(shader){
     roughnessFactor=clamp(roughnessFactor+.30*pitDepth+.33*bundles+.26*grainAmount*(vein-.5),.32,.96);
   `).replace("#include <normal_fragment_maps>",`
     #include <normal_fragment_maps>
-    vec3 gx=dFdx(-vViewPosition),gy=dFdy(-vViewPosition);
+    vec3 gx=dFdx(mat3(viewMatrix)*materialPoint),gy=dFdy(mat3(viewMatrix)*materialPoint);
     vec3 rx=cross(gy,normal),ry=cross(normal,gx);
     float detBone=dot(gx,rx);
     vec3 slope=(dFdx(relief)*rx+dFdy(relief)*ry)*sign(detBone)/max(abs(detBone),.0000001);
@@ -1209,7 +1238,7 @@ function prepareBevel(g){
         contact[left]=contact[right]=1;
         creases.push(u,v,Math.round(255*Math.sqrt(Math.min(1,1-cosine))));
       }
-      if(cosine<=.9063)pairs.push(i+k,other);
+      if(cosine<=.9063&&direction)pairs.push(i+k,other,direction);
     }
   }
   const sums=new Float32Array(pos.length);
@@ -1257,19 +1286,23 @@ const bevelFields=new WeakMap(),bevelMaterials=new WeakMap();
 function indexRims(g,pairs,root,ids){
   const pos=g.attributes.position.array,norm=g.attributes.normal.array;
   const groups=new Map(),starts=new Float32Array(pos.length/3);
-  function side(face,other){
+  function side(face,other,sign){
     const base=face-face%3,k=face%3,u=base+(k+1)%3,v=base+(k+2)%3;
     const j=other-other%3,l=other%3,s=j+(l+1)%3,t=j+(l+2)%3;
     const patch=root(base/3);
     if(!groups.has(patch))groups.set(patch,[]);
-    groups.get(patch).push(ids[u]===ids[s]?[u,v,s,t]:[u,v,t,s]);
+    // Both sides need the same setback. Do not let two roundings
+    // extend past the middle of a thin, already chamfered surface.
+    const widths=g.attributes.patchWidth.array;
+    const limit=.48*Math.min(widths[face],widths[other]);
+    groups.get(patch).push(ids[u]===ids[s]?[u,v,s,t,sign*limit]:[u,v,t,s,sign*limit]);
   }
-  for(let i=0;i<pairs.length;i+=2){
-    side(pairs[i],pairs[i+1]);side(pairs[i+1],pairs[i]);
+  for(let i=0;i<pairs.length;i+=3){
+    side(pairs[i],pairs[i+1],pairs[i+2]);side(pairs[i+1],pairs[i],pairs[i+2]);
   }
   // Preorder boxes with a forward jump over each subtree. Four texels per
   // leaf, two per internal node. Texel zero is the empty patch sentinel.
-  const texels=1+6*pairs.length-2*groups.size;
+  const texels=1+4*pairs.length-2*groups.size;
   const width=Math.min(1024,renderer.capabilities.maxTextureSize);
   const height=Math.ceil(texels/width);
   g.setAttribute("rimStart",new T.BufferAttribute(starts,1));
@@ -1284,8 +1317,9 @@ function indexRims(g,pairs,root,ids){
   function build(list){
     const start=cursor;
     if(list.length===1){
-      const [a,b,c,d]=list[0];
+      const [a,b,c,d,setback]=list[0];
       put(pos,a);put(pos,b);put(norm,c);put(norm,d);
+      data[4*start+7]=setback;
     }else{
       const low=4*start,high=low+4;
       cursor+=2;
@@ -1318,6 +1352,7 @@ const bevelWidth={value:.12};
 function bevelShader(shader){
   const map=bevelMaterials.get(this);
   Object.assign(shader.uniforms,{bevelWidth,rimTree:{value:map},
+    rimShadowMatrix:{value:key.shadow.matrix},
     rimDims:{value:new T.Vector2(map.image.width,map.image.height)}});
   shader.vertexShader="attribute float rimStart; varying vec4 rimCoord; varying vec3 rimSurface;\n"+
     shader.vertexShader.replace("#include <begin_vertex>",
@@ -1325,7 +1360,13 @@ function bevelShader(shader){
   if(!shader.vertexShader.includes("attribute vec3 boneRest;"))
     shader.vertexShader="attribute vec3 boneRest;\n"+shader.vertexShader;
   shader.fragmentShader=`
+    #define CAD_ROUNDED
     uniform float bevelWidth;
+    uniform mat4 rimShadowMatrix;
+    uniform mat4 projectionMatrix;
+    vec3 surfaceN;
+    vec3 surfaceP;
+    float surfaceBlend;
     uniform highp sampler2D rimTree;
     uniform vec2 rimDims;
     varying vec4 rimCoord;
@@ -1333,46 +1374,70 @@ function bevelShader(shader){
     vec4 readRim(float i){
       return texture2D(rimTree,(vec2(mod(i,rimDims.x),floor(i/rimDims.x))+.5)/rimDims);
     }
-    vec3 rimSlope(vec3 p,vec3 n,float radius){
+    // Quadratic smooth intersection in the plane perpendicular to a crease.
+    // A ray entering the two half spaces has signed distances -u*t and
+    // -gap-v*t. Solving (k-gap+(u-v)*t)^2 = 4*k*u*t gives both the
+    // depth and the gradient at the same hit. Use the other root orientation
+    // for a recessed edge. The two sides agree on the original seam.
+    vec3 surfaceHit(vec3 p,vec3 n,vec3 eye,out float travel,out float blend){
+      travel=0.;blend=0.;
       float i=floor(rimCoord.w+.5);
-      if(i<.5||bevelWidth<=0.)return vec3(0.);
+      if(i<.5||bevelWidth<=0.)return n;
       float endRim=readRim(i).w;
+      float u=max(dot(n,eye),.00001);
       vec3 sum=vec3(0.);
-      float total=0.,peak=0.;
+      float total=0.,signedWidth=0.;
       for(int stepIndex=0;stepIndex<256;stepIndex++){
         if(i>=endRim)break;
-        vec4 a=readRim(i);
-        vec3 b=readRim(i+1.).xyz;
+        vec4 a=readRim(i),b=readRim(i+1.);
         if(a.w>i+4.){
-          vec3 outside=max(max(a.xyz-p,p-b),vec3(0.));
-          i=dot(outside,outside)>radius*radius?a.w:i+2.;
+          vec3 outside=max(max(a.xyz-p,p-b.xyz),vec3(0.));
+          i=dot(outside,outside)>bevelWidth*bevelWidth?a.w:i+2.;
           continue;
         }
-        vec3 edge=b-a.xyz;
+        vec3 edge=b.xyz-a.xyz;
         float t=clamp(dot(p-a.xyz,edge)/max(dot(edge,edge),1.e-16),0.,1.);
         float d=distance(p,a.xyz+t*edge);
-        if(d<radius){
-          vec3 other=normalize(mix(readRim(i+2.).xyz,readRim(i+3.).xyz,t));
-          float cosine=clamp(dot(n,other),-1.,1.);
-          vec3 tangent=other-cosine*n;
-          float strength=1.-smoothstep(0.,radius,d);
-          // Share the same bisector across a crease. Normalize overlapping
-          // segments so denser tessellation cannot increase the highlight.
-          float weight=strength*strength;
-          sum+=weight*tangent/max(1.+cosine,length(tangent)+.000001);
-          total+=weight;peak=max(peak,strength);
+        float width=min(bevelWidth,abs(b.w));
+        if(d<width){
+          vec3 m=normalize(mix(readRim(i+2.).xyz,readRim(i+3.).xyz,t));
+          // Adjacent segments describe one boundary. Blend their normals,
+          // then solve once at the closest distance to avoid scalloping.
+          float s=1.-d/width;
+          float weight=s*s;
+          sum+=weight*m;
+          signedWidth+=weight*sign(b.w)*width;
+          total+=weight;
+          blend=max(blend,s);
         }
         i=a.w;
       }
-      return sum*(peak/max(total,.000001));
+      if(total<.0000001||length(sum)<.0000001)return n;
+      vec3 m=normalize(sum);
+      float disc=mix(u,dot(m,eye),blend);
+      if(signedWidth>0.&&disc<0.)discard;
+      float denom=sqrt(u)+sqrt(max(0.,disc));
+      float turn=blend*sqrt(u)/denom;
+      travel=signedWidth/total*min(2.,length(cross(n,m))*blend*blend/(denom*denom));
+      return normalize(mix(n,m,turn));
     }
-  `+shader.fragmentShader.replace("#include <normal_fragment_maps>",`
-    #include <normal_fragment_maps>
-    vec3 edgeDX=dFdx(rimCoord.xyz),edgeDY=dFdy(rimCoord.xyz);
-    float pixelMM=min(.35,min(length(edgeDX),length(edgeDY)));
-    float radiusMM=max(.00001,length(vec2(bevelWidth,.75*pixelMM)));
-    vec3 tilt=rimSlope(rimCoord.xyz,normalize(rimSurface),radiusMM);
-    normal=normalize(normal+faceDirection*mat3(viewMatrix)*tilt*(bevelWidth/radiusMM));
+  `+shader.fragmentShader.replace("#include <color_fragment>",`
+    float facingSign=gl_FrontFacing?1.:-1.;
+    vec3 eyeRay=isOrthographic?vec3(0.,0.,1.):normalize(vViewPosition);
+    vec3 objectEye=inverseTransformDirection(eyeRay,viewMatrix);
+    float travel;
+    surfaceN=surfaceHit(rimCoord.xyz,normalize(rimSurface),objectEye*facingSign,travel,surfaceBlend);
+    vec3 offset=objectEye*(travel*facingSign);
+    surfaceP=rimCoord.xyz-offset;
+    #if __VERSION__ >= 300
+      vec4 hitClip=projectionMatrix*vec4(-vViewPosition-eyeRay*(travel*facingSign),1.);
+      gl_FragDepth=travel==0.?gl_FragCoord.z:clamp(.5+.5*hitClip.z/hitClip.w,0.,1.);
+    #endif
+    #include <color_fragment>
+  `).replace("#include <normal_fragment_begin>",`
+    #include <normal_fragment_begin>
+    normal=faceDirection*normalize(mat3(viewMatrix)*surfaceN);
+    nonPerturbedNormal=normal;
   `);
 }
 function bevelBone(shader){boneSurface(shader);bevelShader.call(this,shader);}

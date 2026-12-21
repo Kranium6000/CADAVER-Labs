@@ -345,6 +345,39 @@ const fs=require("fs"), assert=require("node:assert/strict");
     });
     const [off,thin,medium,wide]=frames.shots.map(s=>Buffer.from(s,"base64"));
     console.log("Bevel response",frames.signal,frames.scores,frames.errors);
+    // Sample a 90 degree edge symmetrically. The normal must turn only
+    // once, continuously, with greatest setback at the original seam.
+    console.log("Fillet profile",await p.evaluate(()=>{
+      const geo=new T.BoxGeometry(10,10,10).toNonIndexed(),probe=new T.MeshStandardMaterial();
+      const scene=new T.Scene(),eye=new T.OrthographicCamera(-1,1,1,-1,.1,80);
+      const rt=new T.WebGLRenderTarget(128,128),previous=renderer.getRenderTarget(),width=bevelWidth.value;
+      try{
+        prepareBevel(geo);geo.setAttribute("boneRest",geo.attributes.position);
+        bevelMaterials.set(probe,bevelFields.get(geo));
+        probe.onBeforeCompile=function(shader){
+          bevelShader.call(this,shader);
+          shader.fragmentShader=shader.fragmentShader.replace("#include <opaque_fragment>",
+            "gl_FragColor=vec4(travel,0.,surfaceN.z,1.);return;");
+        };
+        scene.add(new T.Mesh(geo,probe));
+        eye.position.set(0,-15,15);eye.up.set(0,0,1);eye.lookAt(0,-5,5);
+        bevelWidth.value=.4;renderer.setRenderTarget(rt);renderer.render(scene,eye);
+        const row=new Uint8Array(512);
+        renderer.readRenderTargetPixels(rt,64,0,1,128,row);
+        let maxStep=0,minStep=0,asymmetry=0;
+        for(let i=1;i<128;i++){
+          const step=row[i*4+2]-row[i*4-2];
+          maxStep=Math.max(step,maxStep);minStep=Math.min(minStep,step);
+          asymmetry=Math.max(asymmetry,Math.abs(row[i*4]-row[(127-i)*4]));
+        }
+        const center=row[256];
+        if(row[2]>1||row[510]<254||maxStep>24||minStep< -1||center<31||center>38||asymmetry>2)
+          throw Error("Fillet discontinuity "+JSON.stringify({maxStep,minStep,center,asymmetry}));
+        return {maxStep,minStep,center,asymmetry};
+      }finally{
+        bevelWidth.value=width;renderer.setRenderTarget(previous);rt.dispose();probe.dispose();geo.dispose();
+      }
+    }));
     await p.evaluate(([z,y,t,...point])=>{zoom=z;yaw=y;pitch=t;target.fromArray(point);draw();},rimPose);
     const comparison=await browser.newPage();
     await comparison.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*7})));

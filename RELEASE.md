@@ -1,1 +1,1 @@
-Suppress grazing shadow bands on narrow ledges as well as broad surfaces. Test shadow uniformity on both sides while rotating the studio light. Preview only.
+Rebuild preview bevels with a continuous rounded surface. Depth, lighting and bone finish now follow the same profile. Limit rounding on narrow chamfers and test for reversed highlights across the seam. STL exports are unchanged.
