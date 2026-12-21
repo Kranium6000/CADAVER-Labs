@@ -15,7 +15,7 @@ const machines={
 };
 const slicers={any:"Anycubic Slicer Next",orca:"OrcaSlicer",bambu:"Bambu Studio",prusa:"PrusaSlicer",cura:"UltiMaker Cura",custom:"Other slicer"};
 const coords=["bedX","bedY","bedZ"];
-const prefIds=["defaultPrinter","defaultSlicer","color","light","finish","grid","grain","poreDepth","fibreStrength","scattering","bevel","patina","carving","studioAngle","contactAO","progressive","softShadows",...coords];
+const prefIds=["quality","defaultPrinter","defaultSlicer","color","light","finish","grid","grain","poreDepth","fibreStrength","scattering","bevel","patina","carving","studioAngle","contactAO","progressive","softShadows",...coords];
 let tourSeen=false,printBounds=null;
 for(const id of ["defaultPrinter","printer"])for(const [k,[name]] of Object.entries(machines))option($(id),name,k);
 for(const id of ["defaultSlicer","sliceApp"])for(const [k,name] of Object.entries(slicers))option($(id),name,k);
@@ -41,12 +41,48 @@ function loadPreferences(p={}){
  $("welcomeTour").hidden=tourSeen;
  applyView();updateFit();
 }
+const levels=[
+ ["ASCII","Live character raster. Move right to restore the solid."],
+ ["Minimum","Basic lighting and solid geometry."],
+ ["Low","Adds basic shadows and material gloss."],
+ ["Medium","Adds surface detail, bevels, studio reflections and soft shadows."],
+ ["Balanced","Adds contact shadows and four refinement samples."],
+ ["High","Adds light scattering, fragments and six refinement samples."],
+ ["Ultra","All effects available, including dust, fine fibres and eight refinement samples."]
+];
+function applyQuality(){
+ const tier=+$("quality").value;
+ if(tier!==renderTier){
+   cancelTests();stopMotion?.();stopRefining();
+   if(tier<4)releaseTargets();
+   if(tier!==0&&rasterPass){rasterPass.dispose();rasterPass=null;}
+   renderTier=tier;
+ }
+ const [name,description]=levels[tier];
+ $("qualityValue").textContent=tier?name:"%#@!/[?]$";
+ $("quality").setAttribute("aria-valuetext",Locale.translate(name));
+ $("qualityNote").textContent=description;
+ $("qualityPanel").classList.toggle("corrupt",!tier);
+ const finish=$("finish").selectedIndex;
+ for(const [id,minimum] of Object.entries({
+   grid:1,finish:2,softShadows:2,bevel:3,carving:3,patina:3,
+   grain:3,poreDepth:3,fibreStrength:3,scattering:5,contactAO:4,progressive:4,
+   hair:6,dust:6,chips:5,"fx-hair":6,"fx-grains":6,"fx-density":6,"fx-size":6,"fx-turb":6,"fx-chips":5
+ })){
+   const control=$(id);
+   if(control)control.disabled=tier<minimum||(["grain","poreDepth","fibreStrength","scattering"].includes(id)&&finish<3);
+ }
+}
 function applyView(){
- const soft=$("softShadows").checked;
+ applyQuality();
+ const soft=renderTier>=2&&$("softShadows").checked;
+ const shadowHook=renderTier>=3?softenShadow:nativeShadows;
+ if(floor.material.onBeforeCompile!==shadowHook){
+   floor.material.onBeforeCompile=shadowHook;floor.material.needsUpdate=true;
+ }
  key.shadow.radius=soft?1.65:1;
  key.castShadow=soft;
  floor.visible=soft&&$("grid").checked;
- for(const id of ["grain","poreDepth","fibreStrength","scattering"])$(id).disabled=$("finish").selectedIndex<3;
  $("patinaRow").hidden=$("finish").selectedIndex<4;
  $("carvingRow").hidden=$("finish").selectedIndex!==5;
  $("bevelValue").textContent=(+$("bevel").value).toFixed(2)+" mm";
@@ -99,7 +135,7 @@ $("settings").addEventListener("change",e=>{
  }
 });
 $("resetView").onclick=()=>{
- $("studioAngle").value=0;$("contactAO").value=64;$("progressive").checked=true;
+ $("quality").value=6;$("studioAngle").value=0;$("contactAO").value=64;$("progressive").checked=true;
  $("light").value=2.1;$("color").value="#ebd9c2";$("grid").checked=$("softShadows").checked=true;
  $("finish").selectedIndex=3;$("carving").value=50;$("patina").value=58;$("grain").value=65;$("poreDepth").value=58;$("fibreStrength").value=52;$("scattering").value=55;$("bevel").value=".12";applyView();storeEffects();
 };

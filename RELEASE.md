@@ -1,1 +1,1 @@
-Rotate the studio lights with Shift + right drag. Settings > Appearance now includes a light angle, contact shadow strength and progressive refinement. After movement stops, eight samples smooth edges and shadow noise on supported WebGL 2 devices. Preview only.
+Settings > Appearance adds seven render quality levels. Step down from Ultra to Minimum, then move one more step left for a live ASCII raster. Individual preferences are preserved. Quality only changes the viewport.

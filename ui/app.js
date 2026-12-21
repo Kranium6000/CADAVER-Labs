@@ -335,7 +335,7 @@ function detailLayer() {
     fibres.material.dispose();
     fibres=null;
   }
-  const visible=zoom>2 && fx.hair>0 && mesh?.visible && !mesh.userData.diff && !measuring &&
+  const visible=renderTier===6 && zoom>2 && fx.hair>0 && mesh?.visible && !mesh.userData.diff && !measuring &&
     !stopMotion && !dragGhost && $("hair").checked && !$("axis").selectedIndex &&
     !$("wire").checked && !$("over").checked && !$("ghost").checked;
   if(visible && !fibres) {
@@ -354,6 +354,65 @@ function detailLayer() {
     }
   }
 }
+
+// The last detent renders the live scene into a character grid. No pixels
+// leave the GPU and all picking still uses the original camera and geometry.
+let renderTier=6,rasterPass=null;
+function createRaster(){
+  const chars=".,:;-=+i!oxX%#@M";
+  const atlas=document.createElement("canvas");
+  atlas.width=chars.length*16;atlas.height=24;
+  const ctx=atlas.getContext("2d");
+  ctx.fillStyle="white";ctx.font="bold 23px monospace";ctx.textAlign="center";
+  for(let i=0;i<chars.length;i++)ctx.fillText(chars[i],i*16+8,19);
+  const glyphs=new T.CanvasTexture(atlas);
+  glyphs.generateMipmaps=false;glyphs.minFilter=glyphs.magFilter=T.LinearFilter;
+  const source=new T.WebGLRenderTarget(1,1,{minFilter:T.LinearFilter,magFilter:T.LinearFilter});
+  const material=new T.ShaderMaterial({
+    depthTest:false,depthWrite:false,
+    uniforms:{imageCells:{value:source.texture},glyphs:{value:glyphs},cells:{value:new T.Vector2()}},
+    vertexShader:'varying vec2 coord;void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}',
+    fragmentShader:`
+    varying vec2 coord;
+    uniform sampler2D imageCells,glyphs;
+    uniform vec2 cells;
+    float luminanceAt(vec2 uv){
+      return dot(texture2D(imageCells,uv).rgb,vec3(.2126,.7152,.0722));
+    }
+    void main(){
+      vec2 cell=floor(coord*cells),uv=(cell+.5)/cells;
+      vec4 c=texture2D(imageCells,uv);
+      if(c.a<.025){gl_FragColor=vec4(.047,.046,.054,1.);return;}
+      vec2 stepUV=1./cells;
+      float lum=dot(c.rgb,vec3(.2126,.7152,.0722));
+      float relief=(lum-luminanceAt(uv+vec2(0.,stepUV.y)))*.85+
+                   (lum-luminanceAt(uv-vec2(stepUV.x,0.)))*.55;
+      float noise=fract(52.9829189*fract(dot(cell,vec2(.06711056,.00583715))));
+      float value=clamp(.05+.92*lum+relief+.16*(noise-.5),.03,.999);
+      vec2 inner=fract(coord*cells);
+      float code=floor(value*16.);
+      float ink=texture2D(glyphs,vec2((code+inner.x)/16.,inner.y)).a;
+      vec3 tint=sqrt(max(c.rgb,vec3(0.)));
+      tint/=max(.1,max(tint.r,max(tint.g,tint.b)));
+      vec3 paper=vec3(.047,.046,.054);
+      gl_FragColor=vec4(mix(paper,tint*(.42+.68*value),ink),1.);
+    }`});
+  const quad=new T.Mesh(new T.PlaneGeometry(2,2),material);
+  quad.frustumCulled=false;
+  return {source,quad,dispose(){source.dispose();glyphs.dispose();material.dispose();quad.geometry.dispose();}};
+}
+function rasterView(w,h){
+  const {source,quad}=rasterPass??=createRaster();
+  const columns=Math.max(1,Math.floor(w/5)),rows=Math.max(1,Math.floor(h/8));
+  source.setSize(columns*2,rows*2);
+  quad.material.uniforms.cells.value.set(columns,rows);
+  const previous=renderer.getRenderTarget();
+  try{
+    renderer.setRenderTarget(source);renderer.render(scene,camera);
+    renderer.setRenderTarget(previous);renderer.render(quad,camera);
+  }finally{renderer.setRenderTarget(previous);}
+}
+function nativeShadows(){}
 
 // Accumulate only while idle. No previous camera pose survives a draw().
 const settlePass={timer:0,frame:0,count:0,epoch:0,targets:null};
@@ -457,7 +516,7 @@ function refineView(epoch){
   const w=canvas.width,h=canvas.height;
   if(settlePass.targets?.color.width!==w||settlePass.targets?.color.height!==h)releaseTargets();
   const t=settlePass.targets??=makeTargets(w,h);
-  const i=settlePass.count,limit=$("progressive").checked?jitter.length:1;
+  const i=settlePass.count,limit=$("progressive").checked?2*(renderTier-2):1;
   const cam=camera.clone(),offset=limit===1?[0,0]:jitter[i];
   cam.setViewOffset(w,h,offset[0],offset[1],w,h);
   const old=renderer.getRenderTarget(),auto=renderer.shadowMap.autoUpdate;
@@ -481,7 +540,7 @@ function refineView(epoch){
   if(settlePass.count<limit)settlePass.frame=requestAnimationFrame(()=>refineView(epoch));
 }
 function queueRefinement(){
-  if(!renderer.capabilities.isWebGL2||!mesh?.visible||mesh.userData.draft||mesh.userData.diff||
+  if(renderTier<4||!renderer.capabilities.isWebGL2||!mesh?.visible||mesh.userData.draft||mesh.userData.diff||
     drag||dragGhost||stopMotion||measuring||$("axis").selectedIndex||$("wire").checked||
     $("ghost").checked||$("over").checked||document.hidden)return;
   if(!$("progressive").checked&&!+$("contactAO").value){releaseTargets();return;}
@@ -498,7 +557,7 @@ function studioAngle(){
   if(!mesh||!box)return;
   const span=Math.max(.01,box.getSize(new V()).length());
   key.position.copy(key.target.position).addScaledVector(new V(-1,-1,2).applyAxisAngle(z,radians),span);
-  if(mesh.material.userData.polishGeometry)lightEntry(mesh.geometry);
+  if(renderTier>=5&&mesh.material.userData.polishGeometry)lightEntry(mesh.geometry);
 }
 function draw() {
   stopRefining();
@@ -544,12 +603,12 @@ function draw() {
   cc.position.copy(dir).multiplyScalar(3);
   cc.up.copy(camera.up);
   cc.lookAt(0, 0, 0);
-  grid.visible = $("grid").checked && pitch > 0;
+  grid.visible = renderTier!==0 && $("grid").checked && pitch > 0;
   floor.visible = grid.visible && key.castShadow;
   hideInk();
   detailLayer();
   updateMark();
-  renderer.render(scene, camera);
+  if(renderTier===0)rasterView(w,h);else renderer.render(scene, camera);
   cr.render(cs, cc);
   queueRefinement();
 }
@@ -825,7 +884,10 @@ const strokeStrength={value:.5},stainAmount={value:.58};
 function polishedBone(shader){
   boneSurface(shader);
   const field=patinaField(this.userData.polishGeometry);
-  const entry=lightEntries.get(this.userData.polishGeometry);
+  // Lower tiers reuse the surface shader with transmission disabled. The
+  // stain map is already bound and avoids allocating a second depth target.
+  const entry=lightEntries.get(this.userData.polishGeometry)||
+    {depth:{texture:field.map},projection:new T.Matrix4(),span:1,dir:new V(0,0,1)};
   Object.assign(shader.uniforms,{strokeStrength,rimEntry:{value:entry.depth.texture},
     rimProjection:{value:entry.projection},rimSpan:{value:entry.span},rimAxis:{value:entry.dir},
     stainAmount,stainMap:{value:field.map},
@@ -1086,30 +1148,38 @@ function bevelBone(shader){boneSurface(shader);bevelShader(shader);}
 function bevelPlain(shader){softenShadow(shader);bevelShader(shader);}
 function style() {
   if (!mesh) return;
+  const basic=renderTier<2;
+  if(!!mesh.material.isMeshLambertMaterial!==basic||
+    (mesh.material.userData.polishGeometry&&mesh.material.userData.transmission!==(renderTier>=5))){
+    mesh.material.dispose();
+    const ModelMaterial=basic?T.MeshLambertMaterial:T.MeshStandardMaterial;
+    mesh.material=new ModelMaterial({side:T.DoubleSide});
+  }
   let m = mesh.material;
   m.vertexColors = mesh.userData.diff || $("over").checked;
   m.color.set(m.vertexColors ? "white" : $("color").value);
-  const bone=$("finish").selectedIndex>=3&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked;
+  const bone=renderTier>=3&&$("finish").selectedIndex>=3&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked;
   bevelWidth.value=+$("bevel").value;
   $("bevelValue").textContent=bevelWidth.value.toFixed(2)+" mm";
-  const bevel=bevelWidth.value>0&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked&&!measuring&&!$("axis").selectedIndex&&!mesh.userData.draft;
+  const bevel=renderTier>=3&&bevelWidth.value>0&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked&&!measuring&&!$("axis").selectedIndex&&!mesh.userData.draft;
   studioAngle();
   const polished=bone&&$("finish").selectedIndex>=4&&!mesh.userData.draft;
   strokeStrength.value=$("finish").selectedIndex===5 ? +$("carving").value/100 : 0;
   if((bevel||polished)&&!mesh.geometry.attributes.edgeMM)prepareBevel(mesh.geometry);
   stainAmount.value=+$("patina").value/100;
-  m.envMap=m.vertexColors||$("wire").checked||$("ghost").checked?null:studioLighting();
+  m.envMap=renderTier<3||m.vertexColors||$("wire").checked||$("ghost").checked?null:studioLighting();
   m.envMapIntensity=polished ? .62 : .46;
-  m.onBeforeCompile=bone? (bevel?bevelBone:boneSurface):(bevel?bevelPlain:softenShadow);
+  m.onBeforeCompile=renderTier<3?nativeShadows:bone? (bevel?bevelBone:boneSurface):(bevel?bevelPlain:softenShadow);
   if(polished){
-    lightEntry(mesh.geometry);
+    if(renderTier>=5)lightEntry(mesh.geometry);
+    m.userData.transmission=renderTier>=5;
     m.userData.polishGeometry=mesh.geometry;
     m.onBeforeCompile=bevel?polishedBevel:polishedBone;
   }else delete m.userData.polishGeometry;
   grainAmount.value=+$("grain").value/100;
   bonePores.value=+$("poreDepth").value/100;
   boneFibres.value=+$("fibreStrength").value/100;
-  boneScatter.value=+$("scattering").value/100;
+  boneScatter.value=renderTier>=5?+$("scattering").value/100:0;
   m.dithering=true;
   m.roughness = [0.83,0.38,0.3,.68,.26,.26][$("finish").selectedIndex];
   m.metalness = $("finish").selectedIndex === 2 ? 0.53 : 0;
@@ -1665,7 +1735,7 @@ function settle(oldBox, lastBox, geometry, rate=1, onComplete=null, plan=null) {
   if(!plan.length){onComplete?.();return;}
   const motion=recoil(plan,source,speed,end.min.z),weights=motion.weights;
   const delta=Math.max(...plan.map(p=>p.travel));
-  const emit=($("dust").checked || $("chips").checked) && impactEmitter(source,weights,span);
+  const emit=((renderTier>=6&&$("dust").checked)||(renderTier>=5&&$("chips").checked)) && impactEmitter(source,weights,span);
   const life=fx.life;
   const energy=Math.min(1,.22+speed*.52+Math.abs(delta)/span*1.6);
   const tint=new T.Color($("color").value);
@@ -1728,10 +1798,10 @@ function settle(oldBox, lastBox, geometry, rate=1, onComplete=null, plan=null) {
       motion.apply(attr.array,t);
       attr.needsUpdate = true;
     } else restore();
-    if (!dust && (fx.grains || fx.density) && t<.32 && $("dust").checked && emit)
+    if (renderTier>=6 && !dust && (fx.grains || fx.density) && t<.32 && $("dust").checked && emit)
       dust=puff(emit,span,energy,tint,floorZ);
     if(dust) dust.material.uniforms.age.value=t;
-    if (!debris && fx.chips && t>=.025 && t<.32 && $("chips").checked && emit) scatter();
+    if (renderTier>=5 && !debris && fx.chips && t>=.025 && t<.32 && $("chips").checked && emit) scatter();
     if (debris) {
       pieces.forEach((piece,j)=>{
         const {chip,velocity,r,shape,life,birth,bounce}=piece;
@@ -1898,7 +1968,7 @@ function display(buff, reset, added = null, draft = false) {
     $("dims").textContent = g.boundingBox.getSize(new V()).toArray()
       .map(x=>+x.toFixed(2)).join(" × ")+" mm";
     style();
-    if (dragGhost) paintChanges(previousFull,g).catch(error=>console.warn("Change overlay unavailable",error));
+    if (dragGhost&&renderTier>1) paintChanges(previousFull,g).catch(error=>console.warn("Change overlay unavailable",error));
     return;
   }
   box = g.boundingBox;

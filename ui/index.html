@@ -563,6 +563,14 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
 #prefPages h3{margin:6px 0 18px;font-size:19px}
 #prefPages .row,.setting{padding:10px 0;border-bottom:1px solid #353538;flex-wrap:wrap}
 #appearance .row{justify-content:space-between}
+#qualityPanel{padding:14px 16px 12px;border:1px solid #494343;background:#212123;border-radius:9px}
+#qualityPanel label{display:flex;justify-content:space-between;align-items:center;font-weight:600}
+#qualityValue{color:#ffad98;font-size:15px}
+#qualityPanel.corrupt #qualityValue{font-family:monospace;letter-spacing:1px;text-shadow:-1px 1px #e53320,1px -1px #589e9b}
+#qualityPanel input{display:block;width:100%;margin:12px 0 7px;accent-color:#ed5039;cursor:pointer}
+#qualityPanel .scale{display:flex;justify-content:space-between;color:#bbafaa;font-size:11px}
+#qualityNote{display:block;color:#d4c8be;font-size:13px;line-height:1.4;margin-top:8px}
+#prefPages .setting:has(input:disabled),#appearance .row:has(:disabled){opacity:.58}
 #appearance #grid{order:1}
 #appearance #color{padding:2px;height:30px}
 #settings[data-preview=true]{margin:auto 2vw auto auto;width:min(590px,94vw)}
@@ -648,7 +656,14 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
       <p id="appPath" data-verbatim></p><button id="chooseApp">Choose application…</button>
       <p>Choose the installed .exe once per slicer. After export, Labs opens the last STL. Select the matching printer and check the layers in your slicer.</p>
       <p id="configStatus" role="status"></p></section>
-      <section hidden><h3>Appearance</h3><div id="appearance"></div>
+      <section hidden><h3>Appearance</h3>
+      <div id="qualityPanel">
+        <label for="quality">Render quality <output id="qualityValue" aria-hidden="true">Ultra</output></label>
+        <input id="quality" type="range" min="0" max="6" step="1" value="6" aria-describedby="qualityNote">
+        <div class="scale" aria-hidden="true"><span>???</span><span>Ultra</span></div>
+        <small id="qualityNote"></small>
+      </div>
+      <div id="appearance"></div>
       <label class="setting">Studio angle <output id="angleValue">0°</output><input id="studioAngle" type="range" min="-180" max="180" value="0"></label>
       <label class="setting">Contact shadows<input id="contactAO" type="range" min="0" max="100" value="64"></label>
       <label class="setting">Refine when still<input id="progressive" type="checkbox" checked></label>

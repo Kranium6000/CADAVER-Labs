@@ -88,6 +88,19 @@ Bone detail|Benstruktur
 Pore depth|Pordjup
 Fibre strength|Fiberstyrka
 Light scattering|Ljusspridning
+Render quality|Renderingskvalitet
+Minimum|Minimum
+Low|Låg
+Medium|Medel
+Balanced|Balanserad
+High|Hög
+Live character raster. Move right to restore the solid.|Modellen visas som ASCII. Dra åt höger för att återställa ytan.
+Basic lighting and solid geometry.|Enkel belysning och solid geometri.
+Adds basic shadows and material gloss.|Lägger till enkla skuggor och materialglans.
+Adds surface detail, bevels, studio reflections and soft shadows.|Lägger till ytstruktur, fasning, studioreflexer och mjuka skuggor.
+Adds contact shadows and four refinement samples.|Lägger till kontaktskuggor och fyra delbilder.
+Adds light scattering, fragments and six refinement samples.|Lägger till ljusspridning, fragment och sex delbilder.
+All effects available, including dust, fine fibres and eight refinement samples.|Alla effekter tillgängliga, inklusive damm, fina fibrer och åtta delbilder.
 Studio angle|Ljusvinkel
 Contact shadows|Kontaktskuggor
 Refine when still|Förfina stillastående bild

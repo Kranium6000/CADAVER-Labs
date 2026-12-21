@@ -287,10 +287,42 @@ const fs=require("fs"), assert=require("node:assert/strict");
     assert.deepEqual(errors,[]);
     const stillView=await p.locator("#view").screenshot();
     assert(!directView.equals(stillView));
+    const savedQuality=await p.evaluate(()=>preferences());
+    await p.evaluate(()=>{
+      if(preferences().quality!=="6")throw Error("Expected Ultra by default");
+      window.testPositions=mesh.geometry.attributes.position.array.slice();
+    });
+    for(const level of [5,4,3,2,1,0]){
+      await p.evaluate(level=>{
+        $("quality").value=level;$("quality").dispatchEvent(new Event("input",{bubbles:true}));
+        if(renderTier!==level||preferences().quality!==String(level))throw Error("Quality not applied");
+        if(level<6&&fibres?.visible)throw Error("Frizz below Ultra");
+        if(level<5&&boneScatter.value!==0)throw Error("Scattering active");
+        if(level<4&&settlePass.targets)throw Error("Retained idle buffers");
+        if(level<3&&mesh.material.envMap)throw Error("Retained studio map");
+        if(level<2&&(!mesh.material.isMeshLambertMaterial||key.castShadow))throw Error("Minimum too heavy");
+        if(level===0&&(!rasterPass||grid.visible||!$("qualityPanel").classList.contains("corrupt")))
+          throw Error("Missing ASCII");
+      },level);
+    }
+    const rasterViewShot=await p.locator("#view").screenshot();
+    await p.mouse.move(cx,cy);await p.mouse.down();await p.mouse.move(cx-75,cy+18);await p.mouse.up();
+    assert.notDeepEqual(await pose(),initialPose);
+    assert(!rasterViewShot.equals(await p.locator("#view").screenshot()));
+    await p.evaluate(()=>openPrefs(2));
+    await p.screenshot({path:"Settings.png"});
+    await p.click("#prefsClose");
+    await p.evaluate(()=>{
+      $("quality").value=6;applyView();
+      if(rasterPass||!mesh.material.isMeshStandardMaterial||!boneScatter.value)throw Error("Ultra not restored");
+      if(window.testPositions.some((v,i)=>mesh.geometry.attributes.position.array[i]!==v))throw Error("Quality edited geometry");
+      delete window.testPositions;
+    });
+    assert.deepEqual(await p.evaluate(()=>preferences()),savedQuality);
     const review=await browser.newPage();
-    await review.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*2})));
+    await review.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*3})));
     await review.setContent('<style>body{margin:0}img{display:block}</style>'+
-      [directView,stillView].map(b=>'<img src="data:image/png;base64,'+b.toString("base64")+'">').join(""));
+      [directView,stillView,rasterViewShot].map(b=>'<img src="data:image/png;base64,'+b.toString("base64")+'">').join(""));
     await review.locator("body").screenshot({path:"Bone.png"});
     await review.close();
     await p.evaluate(()=>{
