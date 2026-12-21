@@ -40,7 +40,7 @@ Delete "$DESKTOP\CADAVER-Lab.lnk"
 CreateShortcut "$SMPROGRAMS\CADAVER LABS.lnk" "$INSTDIR\cadaver.exe" "" "$INSTDIR\CADAVER.ico"
 CreateShortcut "$DESKTOP\CADAVER LABS.lnk" "$INSTDIR\cadaver.exe" "" "$INSTDIR\CADAVER.ico"
 WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\CADAVER-Lab" "DisplayName" "CADAVER LABS"
-WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\CADAVER-Lab" "DisplayVersion" "1.0.55"
+WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\CADAVER-Lab" "DisplayVersion" "1.0.56"
 WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\CADAVER-Lab" "UninstallString" '"$INSTDIR\Uninstall.exe"'
 SectionEnd
 Section "Uninstall"

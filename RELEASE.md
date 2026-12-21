@@ -1,1 +1,1 @@
-Rebuild soft studio shadows from multiple perspectives across the light source. The floor and model share the same visibility calculation, with up to 16 cached views on Ultra. Camera moves reuse the cache. STL geometry is unchanged.
+Rebuild studio shading around individual light samples and the Three.js physical material. Key, fill and rim lights now test visibility. Patina follows actual concave edges in millimetres. Inner junctions keep their original profile and only exposed edges get a visual bevel. Preview only.

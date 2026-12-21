@@ -105,11 +105,11 @@ const fs=require("fs"), assert=require("node:assert/strict");
       boneSurface(solid);
       if(!solid.vertexShader.includes("boneP=boneRest;"))throw Error("Bone uses animated coordinates");
       if(!solid.fragmentShader.includes("studioSpin * reflectVec"))throw Error("Studio reflection not linked");
-      for(const token of ["dot(depthSlope,delta)","gl_FragColor.rgb+=","float growth="])
+      for(const token of ["studioProjection[j]","gl_FragColor.rgb+=","float growth="])
         if(!solid.fragmentShader.includes(token))throw Error("Missing shader stage "+token);
       if(solid.fragmentShader.includes("gl_FragColor.a+="))throw Error("Solid opacity changed");
     });
-    assert(await p.evaluate(()=>areaShader.includes("sumWeight")&&shadowKernel.includes("areaVisibility")&&boneLighting.includes("directSpecular")));
+    assert(await p.evaluate(()=>areaShader.includes("depthSlope")&&shadowKernel.includes("areaVisibility")&&studioLightingChunk.includes("RE_Direct(directLight")));
     await p.evaluate(()=>{
       const pos=mesh.geometry.attributes.position.array.slice();
       for(const id of ["scattering","fibreStrength","poreDepth"]){
@@ -267,14 +267,14 @@ const fs=require("fs"), assert=require("node:assert/strict");
       $("finish").value="Polished bone";$("bevel").value=0;$("patina").value=0;applyView();
       if($("patinaRow").hidden||stainAmount.value!==0||mesh.material.onBeforeCompile!==polishedBevel||bevelWidth.value!==0)
         throw Error("Polished bone without bevel");
-      const g=mesh.geometry,field=patinaField(g);
-      if(!field.edgeMap.image.data.some(x=>x>200)||!g.attributes.patchWidth.array.some(x=>x<1.5)||
+      const g=mesh.geometry,field=bevelFields.get(g);
+      if(!field||!g.attributes.patchWidth.array.some(x=>x<1.5)||
         !g.attributes.patchWidth.array.some(x=>x>6))throw Error("Missing geometry-dependent stroke field");
-      if(!field.map.image.data.some((x,i)=>i%4===3&&x>100))throw Error("Missing tray recesses");
+      if(!creaseLines.get(g).length)throw Error("Missing tray recesses");
       $("bevel").value=.12;$("patina").value=58;applyView();
       if(preferences().finish!=="Polished bone"||preferences().patina!=="58"||
         stainAmount.value!==.58||mesh.material.onBeforeCompile!==polishedBevel||
-        patinaField(g)!==field||mesh.material.roughness!==.26)throw Error("Polished controls");
+        bevelFields.get(g)!==field||mesh.material.roughness!==.26)throw Error("Polished controls");
       if(renderer.capabilities.isWebGL2&&renderer.extensions.has("EXT_color_buffer_float")&&!mesh.material.envMap)
         throw Error("Missing studio reflection");
       if(before.some((v,i)=>pos[i]!==v))throw Error("Polish modified positions");
@@ -326,7 +326,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
     const corners=await p.evaluate(()=>{
       const previous=$("studioAngle").value,shots=[];
       const s=studioShadow;
-      if(s.count.value!==16||!s.target)throw Error("Missing studio depth atlas");
+      if(s.count.value!==25||s.keyCount.value!==16||!s.target)throw Error("Missing studio depth atlas");
       const count=s.builds;draw();
       if(count!==s.builds)throw Error("Camera invalidated studio cache");
       for(const angle of [0,-5,5]){
@@ -391,6 +391,33 @@ const fs=require("fs"), assert=require("node:assert/strict");
         const center=row[256];
         if(row[2]>1||row[510]<254||maxStep>24||minStep< -1||center<31||center>38||asymmetry>2)
           throw Error("Fillet discontinuity "+JSON.stringify({maxStep,minStep,center,asymmetry}));
+        // Invert the cube to look into an internal junction. Its exact
+        // crease must have peak coverage on both sides at any bevel width.
+        const inward=geo.clone(),v=inward.attributes.position;
+        for(let i=0;i<v.count;i+=3){
+          const a=new T.Vector3().fromBufferAttribute(v,i),b=new T.Vector3().fromBufferAttribute(v,i+1);
+          v.setXYZ(i,...b.toArray());v.setXYZ(i+1,...a.toArray());
+        }
+        inward.computeVertexNormals();prepareBevel(inward);inward.setAttribute("boneRest",v);
+        const mask=new T.MeshStandardMaterial();
+        bevelMaterials.set(mask,bevelFields.get(inward));
+        mask.onBeforeCompile=function(shader){
+          bevelShader.call(this,shader);
+          shader.fragmentShader=shader.fragmentShader.replace("#include <opaque_fragment>",
+            "gl_FragColor=vec4(joint,abs(travel),0.,1.);return;");
+        };
+        scene.clear();scene.add(new T.Mesh(inward,mask));eye.position.set(0,0,0);eye.lookAt(0,-5,5);
+        for(const width of [0,.12,.4]){
+          bevelWidth.value=width;renderer.render(scene,eye);
+          renderer.readRenderTargetPixels(rt,64,0,1,128,row);
+          if(row[252]<250||row[256]<250||row[0]>1||row[508]>1)throw Error("Patina missed seam "+row[252]+"/"+row[256]);
+          for(let k=1;k<128;k++){
+            const slope=row[k*4]-row[k*4-4];
+            if(row[k*4+1]||Math.abs(row[k*4]-row[(127-k)*4])>2||(k<64?slope< -1:slope>1))
+              throw Error("Inverted joint profile "+k+" at "+width);
+          }
+        }
+        inward.dispose();mask.dispose();
         return {maxStep,minStep,center,asymmetry};
       }finally{
         bevelWidth.value=width;renderer.setRenderTarget(previous);rt.dispose();probe.dispose();geo.dispose();
@@ -523,6 +550,13 @@ const fs=require("fs"), assert=require("node:assert/strict");
       const views=[image,unoccluded],scores=[];
       $("finish").value="Polished bone";applyView();
       const smooth=renderer.domElement.toDataURL();
+      const original=$("patina").value;
+      $("patina").value=0;applyView();
+      const clean=renderer.domElement.toDataURL();
+      $("patina").value=100;applyView();
+      const stained=renderer.domElement.toDataURL();
+      if(clean===stained)throw Error("No pigment at the step");
+      $("patina").value=original;applyView();
       $("finish").value="Polished bone";$("bevel").value=.12;
       $("grain").value=0;$("scattering").value=90;$("grid").checked=false;
       zoom=1.98;pitch=.21;ortho=true;
@@ -558,10 +592,10 @@ const fs=require("fs"), assert=require("node:assert/strict");
       console.log("Grazing shadows "+JSON.stringify(scores));
       if(scores.some(([,angle,rms,ledge])=>!(rms<.19&&ledge<.19)))throw Error("Shadow bands "+JSON.stringify(scores));
       ortho=false;
-      return [...views,smooth].map(x=>x.split(",")[1]);
+      return [...views,smooth,clean,stained].map(x=>x.split(",")[1]);
     },fs.readFileSync("rim.stl").toString("base64"));
     const review=await browser.newPage();
-    await review.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*10})));
+    await review.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*12})));
     await review.setContent('<style>body{margin:0}img{display:block}</style>'+
       [directView,stillView,rasterViewShot,...fixture.map(f=>Buffer.from(f,"base64"))].map(b=>'<img src="data:image/png;base64,'+b.toString("base64")+'">').join(""));
     await review.locator("body").screenshot({path:"Bone.png"});

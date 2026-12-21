@@ -125,7 +125,7 @@ floor.receiveShadow = true;
 const studioShadow={
   target:null,geometry:null,version:-1,axis:new V(),builds:0,
   atlas:{value:null},tile:{value:0},count:{value:0},span:{value:1},
-  transforms:{value:Array.from({length:16},()=>new T.Matrix4())},
+  keyCount:{value:0},fillCount:{value:0},transforms:{value:Array.from({length:25},()=>new T.Matrix4())},
   camera:new T.OrthographicCamera(),scene:new T.Scene(),
   depth:new T.MeshDepthMaterial({colorWrite:false}),caster:null
 };
@@ -147,8 +147,9 @@ function prepareStudioShadow(){
   if(stopMotion){s.count.value=0;return;}
   const g=mesh.geometry,version=g.attributes.position.version;
   const axis=key.position.clone().sub(key.target.position).normalize();
-  const grid=renderTier===6?4:renderTier===5?3:2;
-  const tile=Math.min(768,Math.floor(renderer.capabilities.maxTextureSize/grid));
+  const grid=renderTier===6?5:renderTier===5?4:renderTier===4?3:2;
+  const keys=s.keyCount.value=[0,0,2,5,10,16][grid],fills=s.fillCount.value=[0,0,1,2,3,4][grid];
+  const tile=Math.min(640,Math.floor(renderer.capabilities.maxTextureSize/grid));
   const size=tile*grid;
   if(s.target&&(s.target.width!==size||s.geometry!==g))clearStudioShadow();
   if(s.target&&s.axis.distanceToSquared(axis)<1e-12&&version===s.version){
@@ -169,15 +170,21 @@ function prepareStudioShadow(){
   const cam=s.camera,r=span*.5;
   Object.assign(cam,{left:-r,right:r,bottom:-r,top:r,near:r,far:3*r});
   cam.up.set(0,0,1);cam.updateProjectionMatrix();
-  const right=new V().crossVectors(axis,cam.up).normalize(),up=new V().crossVectors(right,axis);
+  const sources=[axis,fill.position.clone().normalize(),rimLight.position.clone().normalize()].map(dir=>{
+    const right=new V().crossVectors(dir,cam.up).normalize();
+    return {dir,right,up:new V().crossVectors(right,dir)};
+  });
   const old=renderer.getRenderTarget(),auto=renderer.autoClear;
   try{
     renderer.autoClear=false;
     s.target.viewport.set(0,0,size,size);
     renderer.setRenderTarget(s.target);renderer.clear(false,true,false);
     for(let i=0;i<grid*grid;i++){
-      const angle=i*2.39996323,radius=.105*Math.sqrt((i+.5)/(grid*grid));
-      const dir=axis.clone().addScaledVector(right,radius*Math.cos(angle))
+      const group=i<keys?0:i<keys+fills?1:2;
+      const j=i-[0,keys,keys+fills][group],count=[keys,fills,grid*grid-keys-fills][group];
+      const {dir:center,right,up}=sources[group];
+      const angle=j*2.39996323,radius=count===1?0:[.105,.18,.12][group]*Math.sqrt((j+.5)/count);
+      const dir=center.clone().addScaledVector(right,radius*Math.cos(angle))
         .addScaledVector(up,radius*Math.sin(angle)).normalize();
       cam.position.copy(key.target.position).addScaledVector(dir,span);
       cam.lookAt(key.target.position);cam.updateMatrixWorld();
@@ -194,141 +201,80 @@ function releaseStudioCaster(event){
 const areaShader=`
   varying vec3 studioPoint;
   uniform highp sampler2D studioDepth;
-  uniform mat4 studioProjection[16];
+  uniform mat4 studioProjection[25];
   uniform float studioTile,studioSpan;
-  uniform int studioCount;
-  float areaVisibility(vec3 point,vec3 n){
-    float grid=sqrt(float(studioCount)),sumWeight=0.,visible=0.;
-    for(int i=0;i<16;i++){
-      if(i>=studioCount)break;
-      mat4 lightVP=studioProjection[i];
-      vec3 local=(lightVP*vec4(point,1.)).xyz*.5+.5;
-      vec3 projected=mat3(lightVP)*n*(studioSpan*.5);
-      float cosine=-projected.z;
-      float weight=max(cosine,0.);
-      if(weight<=0.)continue;
-      sumWeight+=weight;
-      if(any(lessThan(local,vec3(0.)))||any(greaterThan(local,vec3(1.)))){
-        visible+=weight;continue;
-      }
-      vec2 cell=local.xy*studioTile-.5;
-      vec2 base=floor(cell),f=fract(cell);
-      vec2 origin=vec2(mod(float(i),grid),floor(float(i)/grid))*studioTile;
-      // Each tap lies on its own ray. Correct only the sub-texel
-      // displacement on this receiver, never across the whole penumbra.
-      vec2 depthSlope=projected.xy/max(cosine,.04);
-      float pass=0.;
-      for(int j=0;j<4;j++){
-        vec2 bit=vec2(mod(float(j),2.),floor(float(j)*.5));
-        vec2 uv=origin+clamp(base+bit,vec2(0.),vec2(studioTile-1.))+.5;
-        float z=texture2D(studioDepth,uv/(studioTile*grid)).x;
-        float gap=(z-local.z)*studioTile-dot(depthSlope,base+bit-cell);
-        vec2 w=mix(1.-f,f,bit);
-        pass+=w.x*w.y*smoothstep(-.52,-.04,gap);
-      }
-      visible+=weight*mix(1.,pass,smoothstep(.04,.13,cosine));
+  uniform int studioCount,studioKey,studioFill;
+  float areaVisibility(int i,mat4 lightVP,vec3 point,vec3 n){
+    vec3 local=(lightVP*vec4(point,1.)).xyz*.5+.5;
+    vec3 projected=mat3(lightVP)*n*(studioSpan*.5);
+    float cosine=-projected.z;
+    if(cosine<=0.)return 0.;
+    if(any(lessThan(local,vec3(0.)))||any(greaterThan(local,vec3(1.))))return 1.;
+    float grid=sqrt(float(studioCount));
+    vec2 cell=local.xy*studioTile-.5;
+    vec2 base=floor(cell),f=fract(cell);
+    vec2 origin=vec2(mod(float(i),grid),floor(float(i)/grid))*studioTile;
+    vec2 depthSlope=projected.xy/max(cosine,.04);
+    float visibility=0.;
+    for(int j=0;j<4;j++){
+      vec2 bit=vec2(mod(float(j),2.),floor(float(j)*.5));
+      vec2 uv=origin+clamp(base+bit,vec2(0.),vec2(studioTile-1.))+.5;
+      float z=texture2D(studioDepth,uv/(studioTile*grid)).x;
+      float gap=(z-local.z)*studioTile-dot(depthSlope,base+bit-cell);
+      vec2 w=mix(1.-f,f,bit);
+      visibility+=w.x*w.y*smoothstep(-.52,-.04,gap);
     }
-    return sumWeight>0.?visible/sumWeight:0.;
+    return mix(1.,visibility,smoothstep(.04,.13,cosine));
   }
 `;
+// Three's shadow-only floor receives the same key source as the solid.
 const shadowKernel=T.ShaderChunk.shadowmap_pars_fragment.replace(
- /#if defined\( SHADOWMAP_TYPE_PCF \)[\s\S]*?#elif defined\( SHADOWMAP_TYPE_PCF_SOFT \)/,
- `#if defined( SHADOWMAP_TYPE_PCF )
+  "#if defined( SHADOWMAP_TYPE_PCF )",`
     if(studioCount>0){
-      #ifdef CAD_ROUNDED
-        return areaVisibility(studioPoint+surfaceP-rimCoord.xyz,surfaceN*(gl_FrontFacing?1.:-1.));
-      #elif defined(STANDARD) && !defined(FLAT_SHADED)
-        return areaVisibility(studioPoint,inverseTransformDirection(normalize(vNormal),viewMatrix)*(gl_FrontFacing?1.:-1.));
-      #else
-        return areaVisibility(studioPoint,vec3(0.,0.,1.));
-      #endif
+      float visibility=0.;
+      for(int i=0;i<16;i++){
+        if(i>=studioKey)break;
+        visibility+=areaVisibility(i,studioProjection[i],studioPoint,vec3(0.,0.,1.));
+      }
+      return visibility/float(studioKey);
     }
-    // Single-map fallback during deformation and on WebGL 1.
-    vec2 sampleCell=shadowCoord.xy*shadowMapSize;
-    // Estimate the receiver plane in shadow texels. Comparing every tap
-    // against the centre depth produces stripes even on a flat sloping face.
-    vec3 receiver=vec3(sampleCell,shadowCoord.z);
-    vec3 plane=cross(dFdx(receiver),dFdy(receiver));
-    // Recover signed incidence from the projected receiver. The key's
-    // orthographic width and depth span are 1.36 and 2.30 model diagonals.
-    // A clamped slope makes every shadow texel draw a stripe at grazing angles.
-    float unitDepth=(1.36/2.30)/shadowMapSize.x;
-    float incidence=plane.z/max(length(vec3(plane.xy/unitDepth,plane.z)),1.e-18);
-    float facing=incidence;
-    #if defined(STANDARD) && !defined(FLAT_SHADED) && NUM_DIR_LIGHT_SHADOWS > 0
-      // Only the key casts shadows. Keep the terminator smooth across
-      // cylindrical facets, independent of the procedural pore normals.
-      facing=dot(normalize(vNormal),directionalLights[0].direction)*(gl_FrontFacing?1.:-1.);
-    #endif
+    #if defined( SHADOWMAP_TYPE_PCF )`);
+// Integrate Three's physical BRDF separately for every visible direction.
+// No extra sheen or unshadowed wrap term after the lighting integral.
+const studioLightingChunk=T.ShaderChunk.lights_fragment_begin.replace(
+  /#pragma unroll_loop_start\s*for \( int i = 0; i < NUM_DIR_LIGHTS; i \+\+ \)[\s\S]*?#pragma unroll_loop_end/,
+  `
+  #if NUM_DIR_LIGHTS == 3
+  if(studioCount>0){
+    vec3 receiverPoint=studioPoint;
+    vec3 receiverNormal=inverseTransformDirection(normalize(vNormal),viewMatrix)*faceDirection;
     #ifdef CAD_ROUNDED
-      // The shadow map represents the unmodified solid. Evaluate its
-      // visibility on the outer hull, with a continuous normal and bias.
-      if(surfaceBlend>0.){
-        vec3 keyN=mat3(viewMatrix)*surfaceN*(gl_FrontFacing?1.:-1.);
-        facing=dot(keyN,directionalLights[0].direction);
-        vec3 projN=mat3(rimShadowMatrix)*surfaceN;
-        vec3 oldN=inverseTransformDirection(normalize(vNormal),viewMatrix);
-        vec3 shift=mat3(rimShadowMatrix)*(surfaceN-oldN)*directionalLightShadows[0].shadowNormalBias;
-        sampleCell+=shift.xy*shadowMapSize;
-        shadowCoord.z+=shift.z;
-        float interior=smoothstep(0.,.65,surfaceBlend);
-        incidence=mix(incidence,facing,interior);
-        // Shadow depth increases away from the light. Orient the
-        // projected plane consistently before interpolating its slope.
-        vec3 receiverN=-vec3(projN.xy*unitDepth*(1.36/2.30),projN.z);
-        plane=mix(plane/max(length(plane),1.e-12),normalize(receiverN),interior);
-      }
+      receiverPoint+=surfaceP-rimCoord.xyz;
+      receiverNormal=surfaceN*faceDirection;
     #endif
-    float coverage=smoothstep(-.075,.075,facing);
-    // Behind the receiver, a tap samples the opposite wall. At tangency
-    // the footprint is singular. Use the angular coverage in both cases.
-    // Below 2.6% projected coverage a seven-texel footprint spans over
-    // 269 surface texels. On narrow ledges it straddles both boundaries.
-    if(incidence<=.026||coverage<=0.||plane.z<=0.)return coverage;
-    vec2 depthSlope=-plane.xy/plane.z;
-    // Estimate blocker separation in the directional light's depth range.
-    // Contacts retain the smooth texel kernel. Distant shadows spread out.
-    float gapSum=0.,blockers=0.;
-    for(int by=-1;by<=1;by++){
-      for(int bx=-1;bx<=1;bx++){
-        vec2 probe=floor(sampleCell+vec2(float(bx),float(by))*10.)+.5;
-        float zBlock=unpackRGBAToDepth(texture2D(shadowMap,probe/shadowMapSize));
-        float gap=shadowCoord.z+dot(depthSlope,probe-sampleCell)-zBlock;
-        float hit=smoothstep(.002,.012,gap);
-        gapSum+=hit*max(gap,0.);
-        blockers+=hit;
-      }
+    for(int j=0;j<25;j++){
+      if(j>=studioCount)break;
+      mat4 lightVP=studioProjection[j];
+      vec3 direction=-vec3(lightVP[0].z,lightVP[1].z,lightVP[2].z)*(studioSpan*.5);
+      if(dot(direction,receiverNormal)<=0.)continue;
+      float vis=areaVisibility(j,lightVP,receiverPoint,receiverNormal);
+      if(vis<=0.)continue;
+      directLight.direction=mat3(viewMatrix)*direction;
+      directLight.visible=true;
+      if(j<studioKey)directLight.color=directionalLights[0].color*(vis/float(studioKey));
+      else if(j<studioKey+studioFill)directLight.color=directionalLights[1].color*(vis/float(studioFill));
+      else directLight.color=directionalLights[2].color*(vis/float(studioCount-studioKey-studioFill));
+      RE_Direct(directLight,geometryPosition,geometryNormal,geometryViewDir,geometryClearcoatNormal,material,reflectedLight);
     }
-    float spread=clamp(gapSum/max(1.,blockers)*shadowMapSize.x*.105-1.15,0.,23.);
-    float angle=6.2831853*fract(.618034*samplePhase+52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-    vec2 disk=vec2(cos(angle),sin(angle));
-    vec2 origin=floor(sampleCell)+0.5;
-    float sumWeight=0.0;
-    shadow=0.0;
-    for(int sy=-3;sy<=3;sy++){
-      for(int sx=-3;sx<=3;sx++){
-        vec2 tap=origin+vec2(float(sx),float(sy));
-        vec2 delta=tap-sampleCell;
-        float weight=max(0.0,1.0-dot(delta,delta)/12.25);
-        if(spread>.01){
-          float radius=sqrt((float((sy+3)*7+sx+3)+.5)/49.);
-          disk=mat2(-.737369,.67549,-.67549,-.737369)*disk;
-          tap=floor(tap+disk*spread*radius)+.5;
-          delta=tap-sampleCell;
-          weight=mix(weight,1.-.55*radius*radius,smoothstep(.5,4.,spread));
-        }
-        weight*=weight;
-        shadow+=weight*texture2DCompare(shadowMap,tap/shadowMapSize,shadowCoord.z+dot(depthSlope,delta));
-        sumWeight+=weight;
-      }
-    }
-    shadow/=max(sumWeight,0.001);
-    shadow=coverage*mix(1.,shadow,smoothstep(.026,.085,incidence));
-  #elif defined( SHADOWMAP_TYPE_PCF_SOFT )`);
+  }else
+  #endif
+  {
+    $&
+  }`);
 function softenShadow(shader){
   const s=studioShadow;
   Object.assign(shader.uniforms,{samplePhase,studioSpin,studioDepth:s.atlas,studioTile:s.tile,
-    studioSpan:s.span,studioCount:s.count,studioProjection:s.transforms});
+    studioSpan:s.span,studioCount:s.count,studioProjection:s.transforms,studioKey:s.keyCount,studioFill:s.fillCount});
   shader.vertexShader="varying vec3 studioPoint;\n"+shader.vertexShader.replace("#include <project_vertex>",
     "#include <project_vertex>\nstudioPoint=(modelMatrix*vec4(transformed,1.)).xyz;");
   shader.fragmentShader=areaShader+shader.fragmentShader;
@@ -336,7 +282,18 @@ function softenShadow(shader){
     /textureCubeUV\(\s*envMap,\s*(worldNormal|reflectVec)\s*,/g,"textureCubeUV( envMap, studioSpin * $1,");
   shader.fragmentShader="uniform mat3 studioSpin; uniform float samplePhase;\n"+
     shader.fragmentShader.replace("#include <envmap_physical_pars_fragment>",env);
-  shader.fragmentShader=shader.fragmentShader.replace("#include <shadowmap_pars_fragment>",shadowKernel);
+  if(shader.uniforms.roughness){
+    shader.fragmentShader=shader.fragmentShader.replace("#include <lights_fragment_begin>",studioLightingChunk)
+      .replace("#include <lights_fragment_end>",`
+        #include <lights_fragment_end>
+        #ifdef CAD_ROUNDED
+          // The environment map describes the unobstructed studio. Remove
+          // the fraction of indirect light hidden by the neighbouring face.
+          reflectedLight.indirectDiffuse*=1.-.45*joint;
+          reflectedLight.indirectSpecular*=1.-.72*joint;
+        #endif
+      `);
+  }else shader.fragmentShader=shader.fragmentShader.replace("#include <shadowmap_pars_fragment>",shadowKernel);
   // One monochrome quantisation step in display space, stationary between frames.
   const noise="(fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5)";
   shader.fragmentShader=shader.fragmentShader.replace("#include <dithering_fragment>",
@@ -984,82 +941,8 @@ function studioLighting(){
   return studioMap;
 }
 
-// One continuous field per solid. Rasterise inward creases into a small
-// volume so the stain crosses triangle boundaries without diagonal seams.
-const toolBoundaries=new WeakMap(),creaseLines=new WeakMap(),patinaFields=new WeakMap();
-function patinaField(g){
-  if(patinaFields.has(g))return patinaFields.get(g);
-  const n=144,tiles=12,width=n*tiles,values=new Uint8Array(n*n*n*4);
-  const size=g.boundingBox.getSize(new V()),scale=(n-2)/Math.max(.001,size.x,size.y,size.z);
-  const low=g.boundingBox.min.clone().addScalar(-1/scale);
-  const creases=creaseLines.get(g),edges=toolBoundaries.get(g),proximity=new Uint8Array(n*n*n);
-  const pos=g.attributes.position.array;
-  const a=new V(),b=new V();
-  for(const lines of [creases,edges])for(let k=0;k<lines.length;k+=3){
-    a.fromArray(pos,lines[k]*3).sub(low).multiplyScalar(scale);
-    b.fromArray(pos,lines[k+1]*3).sub(low).multiplyScalar(scale).sub(a);
-    const steps=Math.max(1,Math.ceil(b.length()*1.5)),strength=lines[k+2];
-    for(let j=0;j<=steps;j++){
-      const t=j/steps,x=a.x+b.x*t,y=a.y+b.y*t,z=a.z+b.z*t;
-      for(let iz=Math.max(0,Math.ceil(z-3));iz<=Math.min(n-1,z+3);iz++){
-        const row=iz%tiles*n+Math.floor(iz/tiles)*width*n;
-        for(let iy=Math.max(0,Math.ceil(y-3));iy<=Math.min(n-1,y+3);iy++){
-          const d2=(iy-y)**2+(iz-z)**2;
-          for(let ix=Math.max(0,Math.ceil(x-3));ix<=Math.min(n-1,x+3);ix++){
-            const falloff=1-(d2+(ix-x)**2)/9;
-            const idx=4*(row+iy*width+ix);
-            if(lines===edges){
-              if(falloff>0)proximity[idx/4]=Math.max(proximity[idx/4],Math.round(255*falloff*falloff));
-              continue;
-            }
-            // Store the vector from the nearest crease, including a one-cell
-            // margin for interpolation. Alpha carries the stain density.
-            const density=Math.round(strength*Math.max(0,falloff)**4);
-            if(density>values[idx+3] || (!values[idx] && falloff>0)){
-              values[idx]=128+Math.round(40*(ix-x));
-              values[idx+1]=128+Math.round(40*(iy-y));
-              values[idx+2]=128+Math.round(40*(iz-z));
-              values[idx+3]=density;
-            }
-          }
-        }
-      }
-    }
-  }
-  const map=new T.DataTexture(values,width,width,T.RGBAFormat);
-  map.minFilter=map.magFilter=T.LinearFilter;map.needsUpdate=true;
-  const edgeMap=new T.DataTexture(proximity,width,width,renderer.capabilities.isWebGL2?T.RedFormat:T.LuminanceFormat);
-  edgeMap.minFilter=edgeMap.magFilter=T.LinearFilter;edgeMap.needsUpdate=true;
-  const field={map,low,scale,edgeMap};
-  patinaFields.set(g,field);
-  g.addEventListener("dispose",()=>{map.dispose();edgeMap.dispose();patinaFields.delete(g);});
-  return field;
-}
+const creaseLines=new WeakMap();
 const grainAmount={value:.65},bonePores={value:.58},boneFibres={value:.52},boneScatter={value:.55};
-// Add a directional lobe and a warm, wrapped diffusion approximation to
-// each shadowed light. Keep the existing standard material for the base.
-const boneLighting=T.ShaderChunk.lights_fragment_begin.replace(
-  /(getDirectionalLightInfo[^]*?RE_Direct\([^;]+;)/,
-  `$1
-  {
-    vec3 bl=directLight.direction;
-    float ndl=dot(geometryNormal,bl);
-    vec3 halfSum=bl+geometryViewDir;
-    vec3 bh=halfSum*inversesqrt(max(dot(halfSum,halfSum),.00001));
-    float nh=max(.01,dot(geometryNormal,bh));
-    vec2 lobes=vec2(dot(fibreT,bh),dot(fibreB,bh))/(nh*vec2(.19,.48));
-    float sheen=exp(-dot(lobes,lobes))*max(ndl,0.);
-    reflectedLight.directSpecular+=directLight.color*sheen*boneFibres*grainAmount*.085;
-    // Redistribute some front illumination toward grazing angles. The
-    // transmission term responds to light behind the viewer-facing surface.
-    float wrap=max((ndl+.48)/1.48,0.);
-    float through=pow(max(0.,dot(-bl,geometryViewDir)),4.)*max(-ndl,0.);
-    vec3 warm=vec3(1.,.61,.36);
-    vec3 diffusion=warm*(wrap-max(ndl,0.)+.58*through);
-    reflectedLight.directDiffuse+=directLight.color*material.diffuseColor*
-       diffusion*(.22*boneScatter)*(1.-.30*pitDepth);
-  }`);
-
 // Cache the first entry depth from the fixed rim light in model space.
 // This estimates optical path length for a solid. A cavity between surfaces
 // counts toward the path, so disconnected shells err on the darker side.
@@ -1095,23 +978,17 @@ function lightEntry(g,direction=rimLight.position){
 const strokeStrength={value:.5},stainAmount={value:.58};
 function polishedBone(shader){
   boneSurface(shader);
-  const field=patinaField(this.userData.polishGeometry);
-  // Lower tiers reuse the surface shader with transmission disabled. The
-  // stain map is already bound and avoids allocating a second depth target.
   const entry=lightEntries.get(this.userData.polishGeometry)||
-    {depth:{texture:field.map},projection:new T.Matrix4(),span:1,dir:new V(0,0,1)};
+    {depth:{texture:null},projection:new T.Matrix4(),span:1,dir:new V(0,0,1)};
   Object.assign(shader.uniforms,{strokeStrength,rimEntry:{value:entry.depth.texture},
     rimProjection:{value:entry.projection},rimSpan:{value:entry.span},rimAxis:{value:entry.dir},
-    stainAmount,stainMap:{value:field.map},toolMap:{value:field.edgeMap},
-    stainLow:{value:field.low},stainScale:{value:field.scale}});
-  shader.vertexShader="attribute float recess,patchWidth; varying float patchContact,workWidth; varying vec3 cutNormal;\n"+shader.vertexShader.replace("#include <begin_vertex>",
-    "#include <begin_vertex>\ncutNormal=normal;patchContact=recess;workWidth=patchWidth;");
+    stainAmount});
+  shader.vertexShader="attribute float patchWidth; varying float workWidth; varying vec3 cutNormal;\n"+shader.vertexShader.replace("#include <begin_vertex>",
+    "#include <begin_vertex>\ncutNormal=normal;workWidth=patchWidth;");
   shader.fragmentShader=`
-    varying float patchContact,workWidth;
+    varying float workWidth;
     varying vec3 cutNormal;
-    uniform sampler2D stainMap,toolMap;
-    uniform vec3 stainLow;
-    uniform float stainScale,stainAmount,strokeStrength,rimSpan;
+    uniform float stainAmount,strokeStrength,rimSpan;
     uniform mat4 rimProjection;
     uniform sampler2D rimEntry;
     uniform vec3 rimAxis;
@@ -1158,27 +1035,18 @@ function polishedBone(shader){
       }
       return depthCut;
     }
-    float toolSlice(vec2 xy,float layer){
-      vec2 tile=vec2(mod(layer,12.),floor(layer/12.));
-      return texture2D(toolMap,(144.*tile+xy+.5)/1728.).r;
-    }
-    vec4 stainSlice(vec2 xy,float layer){
-      vec2 tile=vec2(mod(layer,12.),floor(layer/12.));
-      return texture2D(stainMap,(144.*tile+xy+.5)/1728.);
-    }
   `+shader.fragmentShader.replace("float relief=bundles",`
     #ifdef CAD_ROUNDED
       vec3 materialNormal=surfaceN;
     #else
       vec3 materialNormal=normalize(cutNormal);
     #endif
-    vec3 loc=clamp((materialPoint-stainLow)*stainScale,vec3(0.),vec3(143.));
-    float layer=floor(loc.z);
-    vec4 creaseData=mix(stainSlice(loc.xy,layer),stainSlice(loc.xy,min(143.,layer+1.)),fract(loc.z));
-    // Reject creases lying behind a parallel face (e.g. raised text).
-    vec3 creaseOffset=(255.*creaseData.rgb-128.)/40.;
-    float separation=abs(dot(creaseOffset,materialNormal));
-    float sheltered=patchContact*creaseData.a*(1.-smoothstep(.035,.31,separation));
+    #ifdef CAD_ROUNDED
+      float sheltered=joint;
+      float nearEdge=toolProximity;
+    #else
+      float sheltered=0.,nearEdge=0.;
+    #endif
     float patina=clamp(stainAmount*sheltered*(1.13+.33*marrow+.21*growth),0.,1.);
     float endGrain=abs(dot(materialNormal,axisBone));
     float cutTone=smoothstep(.15,.95,endGrain+.16*marrow);
@@ -1193,7 +1061,6 @@ function polishedBone(shader){
       weights*=weights;weights*=weights;
       weights/=max(dot(weights,vec3(1.)),.001);
       vec3 toolP=fibresP+vec3(.32*growth,.4*grainBend,.65*marrow);
-      float nearEdge=mix(toolSlice(loc.xy,layer),toolSlice(loc.xy,min(143.,layer+1.)),fract(loc.z));
       float fine=max(1.-smoothstep(.75,5.5,workWidth),smoothstep(.015,.8,nearEdge));
       // Crossfade two anchored sets of strokes. Scaling the coordinates by
       // edge distance would stretch and repeat the marks near every corner.
@@ -1297,11 +1164,7 @@ function boneSurface(shader){
     float detBone=dot(gx,rx);
     vec3 slope=(dFdx(relief)*rx+dFdy(relief)*ry)*sign(detBone)/max(abs(detBone),.0000001);
     normal=normalize(normal-.049*slope);
-    vec3 strandDir=mat3(viewMatrix)*axisBone;
-    if(abs(dot(normal,strandDir))>.98)strandDir=mat3(viewMatrix)*crossBone;
-    vec3 fibreB=normalize(cross(normal,strandDir));
-    vec3 fibreT=cross(fibreB,normal);
-  `).replace("#include <lights_fragment_begin>",boneLighting).replace("#include <opaque_fragment>",`
+  `).replace("#include <opaque_fragment>",`
     vec3 high=max(outgoingLight-vec3(.69),vec3(0.));
     outgoingLight=min(outgoingLight,vec3(.69))+high/(1.+high*3.23);
     #include <opaque_fragment>`);
@@ -1401,7 +1264,6 @@ function prepareBevel(g){
   }
   g.attributes.normal.needsUpdate=true;
   g.setAttribute("patchWidth",new T.BufferAttribute(widths,1));
-  toolBoundaries.set(g,new Uint32Array(boundaries));
   const recess=new Uint8Array(count);
   for(let i=0;i<count;i+=3)recess.fill(contact[root(i/3)],i,i+3);
   g.setAttribute("recess",new T.BufferAttribute(recess,1));
@@ -1483,7 +1345,6 @@ const bevelWidth={value:.12};
 function bevelShader(shader){
   const map=bevelMaterials.get(this);
   Object.assign(shader.uniforms,{bevelWidth,rimTree:{value:map},
-    rimShadowMatrix:{value:key.shadow.matrix},
     rimDims:{value:new T.Vector2(map.image.width,map.image.height)}});
   shader.vertexShader="attribute float rimStart; varying vec4 rimCoord; varying vec3 rimSurface;\n"+
     shader.vertexShader.replace("#include <begin_vertex>",
@@ -1493,7 +1354,7 @@ function bevelShader(shader){
   shader.fragmentShader=`
     #define CAD_ROUNDED
     uniform float bevelWidth;
-    uniform mat4 rimShadowMatrix;
+    float joint=0.,toolProximity=0.;
     uniform mat4 projectionMatrix;
     vec3 surfaceN;
     vec3 surfaceP;
@@ -1509,28 +1370,41 @@ function bevelShader(shader){
     // Quadratic smooth intersection in the plane perpendicular to a crease.
     // A ray entering the two half spaces has signed distances -u*t and
     // -gap-v*t. Solving (k-gap+(u-v)*t)^2 = 4*k*u*t gives both the
-    // depth and the gradient at the same hit. Use the other root orientation
-    // for a recessed edge. The two sides agree on the original seam.
+    // depth and the gradient at the same hit. A recess is a junction,
+    // never a new convex strip of material.
     vec3 surfaceHit(vec3 p,vec3 n,vec3 eye,out float travel,out float blend){
       travel=0.;blend=0.;
       float i=floor(rimCoord.w+.5);
-      if(i<.5||bevelWidth<=0.)return n;
+      if(i<.5)return n;
       float endRim=readRim(i).w;
       float u=max(dot(n,eye),.00001);
       vec3 sum=vec3(0.);
-      float total=0.,signedWidth=0.;
+      float total=0.,setbackSum=0.;
       for(int stepIndex=0;stepIndex<256;stepIndex++){
         if(i>=endRim)break;
         vec4 a=readRim(i),b=readRim(i+1.);
         if(a.w>i+4.){
           vec3 outside=max(max(a.xyz-p,p-b.xyz),vec3(0.));
-          i=dot(outside,outside)>bevelWidth*bevelWidth?a.w:i+2.;
+          i=dot(outside,outside)>2.25?a.w:i+2.;
           continue;
         }
         vec3 edge=b.xyz-a.xyz;
         float t=clamp(dot(p-a.xyz,edge)/max(dot(edge,edge),1.e-16),0.,1.);
         float d=distance(p,a.xyz+t*edge);
-        float width=min(bevelWidth,abs(b.w));
+        // Each patch only indexes edges that actually bound it. Measure
+        // in rest-space millimetres, independent of global texture resolution,
+        // bevel width, normal maps and the other side of a thin wall.
+        toolProximity=max(toolProximity,1.-smoothstep(0.,1.5,d));
+        if(b.w<0.){
+          float radius=clamp(-b.w,.12,.95);
+          if(d<radius){
+            vec3 neighbour=normalize(mix(readRim(i+2.).xyz,readRim(i+3.).xyz,t));
+            float enclosure=clamp(1.-dot(n,neighbour),0.,1.);
+            joint=max(joint,enclosure*(1.-smoothstep(0.,radius,d)));
+          }
+          i=a.w;continue;
+        }
+        float width=min(bevelWidth,b.w);
         if(d<width){
           vec3 m=normalize(mix(readRim(i+2.).xyz,readRim(i+3.).xyz,t));
           // Adjacent segments describe one boundary. Blend their normals,
@@ -1538,7 +1412,7 @@ function bevelShader(shader){
           float s=1.-d/width;
           float weight=s*s;
           sum+=weight*m;
-          signedWidth+=weight*sign(b.w)*width;
+          setbackSum+=weight*width;
           total+=weight;
           blend=max(blend,s);
         }
@@ -1547,10 +1421,10 @@ function bevelShader(shader){
       if(total<.0000001||length(sum)<.0000001)return n;
       vec3 m=normalize(sum);
       float disc=mix(u,dot(m,eye),blend);
-      rimMiss=signedWidth>0.&&disc<0.;
+      rimMiss=disc<0.;
       float denom=sqrt(u)+sqrt(max(0.,disc));
       float turn=blend*sqrt(u)/denom;
-      travel=signedWidth/total*min(2.,length(cross(n,m))*blend*blend/(denom*denom));
+      travel=setbackSum/total*min(2.,length(cross(n,m))*blend*blend/(denom*denom));
       return normalize(mix(n,m,turn));
     }
   `+shader.fragmentShader.replace("#include <color_fragment>",`
