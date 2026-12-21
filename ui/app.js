@@ -424,7 +424,7 @@ function stopRefining(){
 function releaseTargets(){
   const t=settlePass.targets;
   if(!t)return;
-  for(const item of [t.color,...t.history,t.resolve,t.display,t.quad.geometry])item.dispose();
+  for(const item of [t.color,t.contact,t.horizons,...t.history,t.resolve,t.display,t.quad.geometry])item.dispose();
   settlePass.targets=null;
 }
 function makeTargets(w,h){
@@ -434,7 +434,10 @@ function makeTargets(w,h){
   const vertexShader='varying vec2 coord;void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}';
   const uniforms={currentImage:{value:color.texture},depthImage:{value:color.depthTexture},previousImage:{value:null},
     invProj:{value:new T.Matrix4()},pixel:{value:new T.Vector2(1/w,1/h)},sampleIndex:{value:0},ao:{value:0}};
-  const resolve=new T.ShaderMaterial({vertexShader,uniforms,depthWrite:false,depthTest:false,fragmentShader:`
+  const contact=new T.WebGLRenderTarget(w,h,{format:T.RedFormat,depthBuffer:false,
+    minFilter:T.NearestFilter,magFilter:T.NearestFilter});
+  uniforms.contactImage={value:contact.texture};
+  const horizons=new T.ShaderMaterial({vertexShader,uniforms,depthWrite:false,depthTest:false,fragmentShader:`
     varying vec2 coord;
     uniform sampler2D currentImage,depthImage,previousImage;
     uniform mat4 invProj;
@@ -456,11 +459,13 @@ function makeTargets(w,h){
       vec3 eye=invProj[3][3]==1.&&invProj[2][3]==0.?vec3(0.,0.,1.):normalize(-p);
       if(dot(normalView,eye)<0.)normalView=-normalView;
       float mm=max(1.e-5,min(length(dx),length(dy)));
-      // Fixed slice directions avoid crawling patterns as the camera moves.
-      // Quadratic steps include the contact edge and the wider cavity.
+      // Fixed per-pixel strata break up coherent bands along an occluder.
+      // Only idle accumulation cycles the sequence.
       float radius=clamp(14./mm,4.,86.);
       float range=max(14.,mm*5.);
-      float rng=.41;
+      vec2 cell=mod(floor(gl_FragCoord.xy),4.);
+      float rng=fract((cell.x*5.+cell.y*3.+.5)/16.+sampleIndex*.618034);
+      float phase=fract((cell.x+4.*cell.y+.5)/16.+sampleIndex*.381966);
       float total=0.;
       for(int s=0;s<4;s++){
         float angle=(float(s)+rng)*.78539816;
@@ -476,7 +481,7 @@ function makeTargets(w,h){
           float signRay=side==0?-1.:1.;
           float horizon=-1.;
           for(int k=0;k<7;k++){
-            float stride=(float(k)+.34)/7.;
+            float stride=(float(k)+fract(phase+.37*float(s)+.5*float(side)))/7.;
             vec2 uv=coord+floor(ray*signRay*(1.+stride*stride*radius)+.5)*pixel;
             if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))continue;
             vec3 delta=surface(uv)-p;
@@ -491,10 +496,36 @@ function makeTargets(w,h){
       return clamp(total/4.,0.,1.);
     }
     void main(){
+      float occ=texture2D(depthImage,coord).x<.999999?max(0.,.965-visibility(surface(coord))):0.;
+      gl_FragColor=vec4(occ,0.,0.,1.);
+    }`});
+  // Filter only contact visibility. Reject samples across silhouettes
+  // using their distance from the local receiver plane in depth space.
+  const resolve=new T.ShaderMaterial({vertexShader,uniforms,depthWrite:false,depthTest:false,fragmentShader:`
+    varying vec2 coord;
+    uniform sampler2D currentImage,depthImage,previousImage,contactImage;
+    uniform vec2 pixel;
+    uniform float sampleIndex,ao;
+    float slope(vec2 stepUV,float z){
+      float a=texture2D(depthImage,coord+stepUV).r-z;
+      float b=z-texture2D(depthImage,coord-stepUV).r;
+      return abs(a)<abs(b)?a:b;
+    }
+    void main(){
       vec4 c=texture2D(currentImage,coord);
-      if(ao>0. && texture2D(depthImage,coord).x<.999999){
-        float occ=max(0.,.965-visibility(surface(coord)));
-        c.rgb*=1.-ao*vec3(.86,.95,1.03)*occ;
+      float z=texture2D(depthImage,coord).r;
+      if(ao>0. && z<.999999){
+        vec2 gradient=vec2(slope(vec2(pixel.x,0.),z),slope(vec2(0.,pixel.y),z));
+        float epsilon=max(.000002,length(gradient)*.65);
+        float sum=0.,weight=0.;
+        for(int y=-2;y<=2;y++)for(int x=-2;x<=2;x++){
+          vec2 offset=vec2(float(x),float(y)),uv=coord+offset*pixel;
+          float error=abs(texture2D(depthImage,uv).r-z-dot(gradient,offset));
+          float w=exp2(-.26*dot(offset,offset))*(1.-smoothstep(epsilon,3.*epsilon,error));
+          sum+=w*texture2D(contactImage,uv).r;
+          weight+=w;
+        }
+        c.rgb*=1.-ao*vec3(.86,.95,1.03)*(sum/max(1.,weight));
       }
       gl_FragColor=sampleIndex==0.?c:mix(texture2D(previousImage,coord),c,1./(1.+sampleIndex));
     }`});
@@ -510,7 +541,7 @@ function makeTargets(w,h){
       }`});
   const quad=new T.Mesh(new T.PlaneGeometry(2,2),resolve);
   quad.frustumCulled=false;
-  return {color,history,resolve,display,quad,uniforms};
+  return {color,contact,horizons,history,resolve,display,quad,uniforms};
 }
 const jitter=[[-.375,.125],[.375,-.125],[.125,.375],[-.125,-.375],[-.4375,-.3125],[.4375,.3125],[-.1875,.4375],[.1875,-.4375]];
 function refineView(epoch,live=false){
@@ -530,6 +561,10 @@ function refineView(epoch,live=false){
     t.uniforms.invProj.value.copy(cam.projectionMatrixInverse);
     t.uniforms.ao.value=+$("contactAO").value/100;
     t.uniforms.sampleIndex.value=i;t.uniforms.previousImage.value=t.history[1-i%2].texture;
+    if(t.uniforms.ao.value>0){
+      t.quad.material=t.horizons;
+      renderer.setRenderTarget(t.contact);renderer.render(t.quad,cam);
+    }
     t.quad.material=t.resolve;
     renderer.setRenderTarget(t.history[i%2]);renderer.render(t.quad,cam);
     t.display.uniforms.refinedImage.value=t.history[i%2].texture;
