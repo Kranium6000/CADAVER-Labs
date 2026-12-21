@@ -244,12 +244,15 @@ const fs=require("fs"), assert=require("node:assert/strict");
       if(changed)throw Error("Zero carving changed "+changed+" channels out of "+baseline.length);
       if($("carvingRow").hidden||strokeStrength.value!==0||preferences().carving!=="0")
         throw Error("Carving zero");
+      $("carving").value=50;applyView();
+      if(!readView().some((x,i)=>Math.abs(x-zero[i])>4))throw Error("No carved relief");
     });
     await p.evaluate(()=>{
       const pos=mesh.geometry.attributes.position.array,before=pos.slice();
-      $("carving").value=50;applyView();
       if(strokeStrength.value!==.5||preferences().finish!=="Carved bone")throw Error("Carving control");
+      $("carving").value=70;applyView();
       if(before.some((v,i)=>pos[i]!==v))throw Error("Carving modified positions");
+      $("carving").value=50;applyView();
     });
     const carvedView=await p.locator("#view").screenshot();
     assert(!polishedView.equals(carvedView),"Carving has no visible effect");
@@ -261,8 +264,8 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await comparison.close();
     await p.evaluate(()=>{zoom=1.1;box.getCenter(target);draw();});
     await p.screenshot({path:"Bone.png"});
-    await p.evaluate(()=>{zoom=18;draw();});
     await p.evaluate(()=>{
+      zoom=18;
       $("color").value="#8fbccc";$("finish").selectedIndex=2;style();
       if(!fibres.material.color.equals(mesh.material.color)||fibres.material.metalness!==mesh.material.metalness||fibres.material.roughness!==mesh.material.roughness)throw Error("Frizz material mismatch");
     });
@@ -278,8 +281,10 @@ const fs=require("fs"), assert=require("node:assert/strict");
       const request=r.request().postDataJSON();
       return r.fulfill({json:{index:1,request,code,note:"Draft"}});
     });
+    // Let SwiftShader finish the preceding close-up before timing UI actions.
+    await p.evaluate(()=>renderer.getContext().finish());
+    await p.click("#newProject",{timeout:30000});
     p.setDefaultTimeout(7500);
-    await p.click("#newProject");
     await p.click("#continueBrief");
     assert.match(await p.innerText("#briefHint"),/one sentence/);
     assert(await p.locator("#steps button").nth(2).isDisabled());
