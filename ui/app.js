@@ -438,11 +438,11 @@ function makeTargets(w,h){
       gl_FragColor=sampleIndex==0.?c:mix(texture2D(previousImage,coord),c,1./(1.+sampleIndex));
     }`});
   const display=new T.ShaderMaterial({vertexShader,depthTest:false,depthWrite:false,
-    uniforms:{imageBuffer:{value:null}},fragmentShader:`
+    uniforms:{refinedImage:{value:null}},fragmentShader:`
       varying vec2 coord;
-      uniform sampler2D imageBuffer;
+      uniform sampler2D refinedImage;
       void main(){
-        vec4 c=texture2D(imageBuffer,coord);
+        vec4 c=texture2D(refinedImage,coord);
         gl_FragColor=vec4(c.rgb/max(c.a,.00001),c.a);
         #include <colorspace_fragment>
         gl_FragColor.rgb*=c.a;
@@ -471,7 +471,7 @@ function refineView(epoch){
     t.uniforms.sampleIndex.value=i;t.uniforms.previousImage.value=t.history[1-i%2].texture;
     t.quad.material=t.resolve;
     renderer.setRenderTarget(t.history[i%2]);renderer.render(t.quad,cam);
-    t.display.uniforms.imageBuffer.value=t.history[i%2].texture;
+    t.display.uniforms.refinedImage.value=t.history[i%2].texture;
     t.quad.material=t.display;
     renderer.setRenderTarget(null);renderer.render(t.quad,cam);
   }finally{
