@@ -1,6 +1,58 @@
 "use strict";
 window.Locale=(()=>{
-const sv=Object.fromEntries(`Measure the displayed model|Mät modellen som visas
+const sv=Object.fromEntries(`Recent projects|Senaste projekt
+Browse all projects →|Visa alla projekt →
+Search projects or labels|Sök projekt eller etiketter
+All projects|Alla projekt
+Favorites|Favoriter
+Favorite|Favorit
+Add to favorites|Lägg till i favoriter
+Remove from favorites|Ta bort från favoriter
+Added to favorites.|Tillagt i favoriter.
+Removed from favorites.|Borttaget från favoriter.
+Last edited|Senast ändrad
+Project filter|Projektfilter
+Sort projects|Sortera projekt
+Project layout|Visningsläge
+Grid view|Rutnätsvy
+List view|Listvy
+Project library|Projektbibliotek
+Selected project|Valt projekt
+Current project|Aktuellt projekt
+Saved locally|Sparat lokalt
+Open project →|Öppna projekt →
+Return to project →|Tillbaka till projektet →
+Close projects|Stäng projektvyn
+Labels|Etiketter
+For finding projects|För att hitta projekt
+Add label|Lägg till etikett
+Remove label|Ta bort etikett
+Labels saved.|Etiketter sparade.
+This label already exists.|Etiketten finns redan.
+Six labels maximum|Högst sex etiketter
+Use up to six labels of 1–24 characters.|Använd högst sex etiketter med 1–24 tecken.
+Use up to six project labels|Använd högst sex projektetiketter
+Labels must contain 1–24 characters|Etiketter ska innehålla 1–24 tecken
+Duplicate project label|Duplicerad projektetikett
+Invalid project label|Ogiltig projektetikett
+Invalid project labels|Ogiltiga projektetiketter
+Rename project|Byt projektnamn
+Save name|Spara namn
+Undo archive|Ångra arkivering
+Clear search|Rensa sökning
+No projects yet|Inga projekt än
+No favorite projects yet.|Inga favoritprojekt än.
+No archived projects.|Inga arkiverade projekt.
+Start a project or open an existing SCAD file.|Starta ett projekt eller öppna en befintlig SCAD-fil.
+Try another name or label.|Sök på ett annat namn eller en annan etikett.
+Select a project and use the star to mark it as a favorite.|Välj ett projekt och tryck på stjärnan för att göra det till en favorit.
+Archived projects stay on disk and can be restored here.|Arkiverade projekt finns kvar på disken och kan återställas här.
+active|aktiva
+favorites|favoriter
+archived|arkiverade
+projects|projekt
+File|Fil
+Measure the displayed model|Mät modellen som visas
 Measure model|Mät modell
 Measure|Mät
 Remove|Ta bort

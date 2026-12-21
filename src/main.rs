@@ -201,7 +201,21 @@ fn source_revision(path:&std::path::Path)->Result<String>{
 fn catalog_entry(p:&PathBuf)->Value {
     catalog().ok().and_then(|v|v.get(p.to_string_lossy().as_ref()).cloned()).unwrap_or_default()
 }
-fn project_card(p:&PathBuf) -> Value {
+fn project_labels(value:&Value)->Result<Vec<String>>{
+    let arr=value.as_array().ok_or("Invalid project labels")?;
+    if arr.len()>6{return Err("Use up to six project labels".into());}
+    let mut labels:Vec<String>=Vec::new();
+    for entry in arr{
+        let text=entry.as_str().ok_or("Invalid project label")?.trim();
+        if text.is_empty() || text.chars().count()>24 || text.chars().any(|c|c.is_control()) {
+            return Err("Labels must contain 1–24 characters".into());
+        }
+        if labels.iter().any(|s|s.to_lowercase()==text.to_lowercase()){return Err("Duplicate project label".into());}
+        labels.push(text.to_owned());
+    }
+    Ok(labels)
+}
+fn project_card(p:&PathBuf,meta:&Value) -> Value {
     let dir=lab::project_dir(p).ok();
     let mut files=vec![p.clone(),p.with_extension("cadaver.json")];
     let mut image=None;
@@ -221,11 +235,13 @@ fn project_card(p:&PathBuf) -> Value {
     }
     let edited=files.iter().filter_map(|f|fs::metadata(f).ok()?.modified().ok()).max()
         .and_then(|t|t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d|d.as_millis() as u64);
-    let meta=catalog_entry(p);
-    json!({"id":p,"name":catalog_name(p,&meta),"image":image,"edited":edited,"archived":meta["archived"]==true,"available":p.is_file()})
+    json!({"id":p,"name":catalog_name(p,meta),"image":image,"edited":edited,
+        "archived":meta["archived"]==true,"favorite":meta["favorite"]==true,
+        "labels":project_labels(&meta["labels"]).unwrap_or_default(),"available":p.is_file()})
 }
 fn project_list(current: Option<&PathBuf>) -> Value {
-    Value::Array(recent_projects(current).iter().map(project_card).collect())
+    let data=catalog().unwrap_or_default();
+    Value::Array(recent_projects(current).iter().map(|p|project_card(p,&data[p.to_string_lossy().as_ref()])).collect())
 }
 fn duplicate_project(src:&PathBuf,dest:&PathBuf)->Result<()> {
     use std::io::Write;
@@ -293,7 +309,7 @@ impl Project {
                 let wanted=PathBuf::from(v["id"].as_str().ok_or("Missing project")?);
                 let path=recent_projects(None).into_iter().find(|p|*p==wanted).ok_or("Unknown project")?;
                 match v["action"].as_str().unwrap_or("") {
-                    "rename" | "archive" => {
+                    "rename" | "archive" | "favorite" | "labels" => {
                         let key=path.to_str().ok_or("Invalid project path")?;
                         let mut data=catalog()?;
                         if !data[key].is_object(){data[key]=json!({});}
@@ -301,8 +317,12 @@ impl Project {
                             let label=v["name"].as_str().unwrap_or("").trim();
                             if !valid_alias(label){return Err("Invalid project name".into());}
                             data[key]["name"]=json!(label);
-                        }else{
+                        }else if v["action"]=="archive"{
                             data[key]["archived"]=json!(v["archived"].as_bool().ok_or("Invalid archive state")?);
+                        }else if v["action"]=="favorite"{
+                            data[key]["favorite"]=json!(v["favorite"].as_bool().ok_or("Invalid favorite state")?);
+                        }else{
+                            data[key]["labels"]=json!(project_labels(&v["labels"])?);
                         }
                         write_catalog(&data)?;
                     }
@@ -821,6 +841,15 @@ fn main() -> Result<()> {
         );
     }
     Ok(())
+}
+#[test]
+fn project_label_validation(){
+    assert_eq!(project_labels(&json!([" Home ","Repair"])).unwrap(),vec!["Home".to_owned(),"Repair".to_owned()]);
+    assert!(project_labels(&json!(["Home","home"])).is_err());
+    assert!(project_labels(&json!([""])).is_err());
+    assert!(project_labels(&json!(["one","two","three","four","five","six","seven"])).is_err());
+    assert!(project_labels(&json!(["abcdefghijklmnopqrstuvwxyz"])).is_err());
+    assert!(project_labels(&json!([123])).is_err());
 }
 #[test]
 fn duplicate_saved_project_is_independent(){

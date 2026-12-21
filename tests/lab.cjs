@@ -847,6 +847,10 @@ const fs=require("fs"), assert=require("node:assert/strict");
     let renderCount=0;
     p.on("request",r=>{if(r.url().endsWith("/render"))renderCount++;});
     await p.reload();
+    await p.waitForSelector("#projectHub[open]");
+    assert.equal(await p.locator("#projectHub select").count(),0);
+    assert.equal(await p.locator("#hubCards .hub-card").count(),2);
+    await p.click("#hubClose");
     await p.waitForSelector("#projectList button");
     assert.equal(await p.getAttribute("html","lang"),"sv");
     assert.equal(await p.inputValue("#briefInput"),"");
@@ -860,7 +864,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
       assert(rail.x+rail.width<form.x && form.width>350 && form.height<250,"Project sidebar overlaps Brief");
       assert(await p.locator("#continueBrief").evaluate(el=>el.getBoundingClientRect().bottom<innerHeight));
     }
-    await p.waitForFunction(()=>document.querySelector("#projectList img")?.naturalWidth===160);
+    await p.waitForFunction(()=>document.querySelector("#projectList img")?.naturalWidth===320);
     assert.equal(await p.locator("#projectList time").count(),2);
     await p.screenshot({path:"Start.png"});
     const reopening=p.waitForRequest(r=>r.url().endsWith("/recent"));
@@ -914,34 +918,106 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await p.waitForFunction(()=>projectLoad===null&&!$("open").disabled);
     assert(!await p.isVisible("#projectLoading"));
     assert.equal(await p.evaluate(()=>project.name),"Handle");
-    // Catalog search, reversible archiving and display-only rename.
-    await p.locator("#steps button").first().click();
-    await p.fill("#projectSearch","Handle");
-    assert.equal(await p.locator("#projectList button").count(),1);
-    await p.fill("#projectSearch","");
+    // Catalog management is available directly from Design, without a project dropdown.
+    await p.click("#projectsButton");
+    await p.waitForSelector("#projectHub[open]");
+    assert.equal(await p.locator("#projectHub select").count(),0);
+    await p.fill("#hubSearch","Handle");
+    assert.equal(await p.locator("#hubCards .hub-card").count(),1);
+    await p.locator("#hubCards .hub-card").first().click();
+    assert.equal(await p.innerText("#hubSelectedName"),"Handle");
     let catalog=await p.evaluate(()=>project.projects);
     await p.route("**/project-manage",async r=>{
       const data=r.request().postDataJSON();
       const item=catalog.find(x=>x.id===data.id);
       if(data.action==="rename")item.name=data.name;
       if(data.action==="archive")item.archived=data.archived;
+      if(data.action==="favorite")item.favorite=data.favorite;
+      if(data.action==="labels")item.labels=data.labels;
+      if(data.action==="duplicate")catalog.push({...item,id:"Handle copy.scad",name:"Handle copy",favorite:false,archived:false});
       await r.fulfill({json:{projects:catalog}});
     });
-    await p.click("#manageProjects");
-    await p.selectOption("#managerProject","Handle.scad");
-    await p.fill("#managerName","New handle label");await p.click("#managerRename");
-    await p.waitForFunction(()=>project.projects.find(x=>x.id==="Handle.scad").name==="New handle label");
+    await p.click("#hubRename");
+    await p.fill("#managerName","New handle label");
+    await p.click("#managerRename");
+    await p.waitForFunction(()=>project.projects.find(x=>x.id==="Handle.scad").name==="New handle label"&&!managing);
+    await p.click("#hubFavorite");
+    await p.waitForFunction(()=>project.projects.find(x=>x.id==="Handle.scad").favorite&&!managing);
+    await p.fill("#hubTag","Workshop");
+    await p.click("#hubAddTag");
+    await p.waitForFunction(()=>project.projects.find(x=>x.id==="Handle.scad").labels?.includes("Workshop")&&!managing);
+    await p.fill("#hubSearch","Workshop");
+    assert.equal(await p.locator("#hubCards .hub-card").count(),1);
+    await p.click("#hubFavorites");await p.fill("#hubSearch","");
+    assert.equal(await p.locator("#hubCards .hub-card").count(),1);
+    await p.click("#hubList");assert.equal(await p.getAttribute("#hubCards","data-layout"),"list");
+    await p.click("#hubAll");await p.click("#hubAZ");
+    assert.equal(await p.locator("#hubCards .hub-card").count(),2);
+    assert.equal(await p.locator("#hubCards .hub-card").first().getAttribute("data-project-id"),"Handle.scad");
+    await p.click("#hubRecent");
+    // Use real preview rendering for additional harmless sample projects in the screenshot.
+    await p.evaluate(()=>{
+      const fixture= [
+        ["Storage tray","Storage tray.scad",previousFull,["Home"],true],
+        ["Shelf spacer","Shelf spacer.scad",new T.BoxGeometry(35,12,8),["Workshop"],false],
+        ["Cable loop","Cable loop.scad",new T.TorusGeometry(13,2.4,16,48),["Desk"],false],
+        ["End cap","End cap.scad",new T.CylinderGeometry(11,14,9,48),["Repair"],false]
+      ];
+      const samples=fixture.map(([name,id,geometry,labels,favorite],i)=>{
+        geometry.computeBoundingBox();
+        const image=projectImage(geometry);
+        if(geometry!==previousFull)geometry.dispose();
+        return {name,id,labels,favorite,image,edited:1745000000000-i*86400000};
+      });
+      project.projects=[...project.projects,...samples];
+      renderProjects();
+    });
+    await p.click("#hubGrid");
+    await p.locator("#hubCards .hub-card").filter({hasText:"Storage tray"}).click();
+    await p.waitForFunction(()=>[...document.querySelectorAll("#hubCards img")].every(i=>i.complete&&i.naturalWidth>0));
     await p.screenshot({path:"Projects.png"});
+    await p.click("#hubList");
+    await p.screenshot({path:"ProjectsList.png"});
+    // Responsive project hub; the inspector is still present in the cabinet.
+    await p.setViewportSize({width:780,height:920});
+    assert(await p.locator("#projectHub").evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.getBoundingClientRect().right<=innerWidth));
+    assert(await p.isVisible("#hubInspector"));
+    await p.screenshot({path:"ProjectsCompact.png"});
+    await p.setViewportSize({width:1500,height:920});
+    await p.evaluate(ids=>{project.projects=project.projects.filter(p=>ids.includes(p.id));renderProjects();},catalog.map(x=>x.id));
+    await p.click("#hubGrid");
+    await p.locator('[data-project-id="Handle.scad"]').click();
     await p.click("#managerArchive");
-    await p.waitForFunction(()=>project.projects.find(x=>x.id==="Handle.scad").archived);
-    await p.click("#managerClose");
-    assert.equal(await p.locator("#projectList button").count(),1);
-    await p.check("#showArchived");
-    assert.equal(await p.locator("#projectList button").count(),1);
-    await p.click("#manageProjects");await p.selectOption("#managerProject","Handle.scad");
-    await p.click("#managerArchive");await p.waitForFunction(()=>!project.projects.find(x=>x.id==="Handle.scad").archived);
-    await p.click("#managerClose");await p.uncheck("#showArchived");
+    await p.waitForFunction(()=>project.projects.find(x=>x.id==="Handle.scad").archived&&!managing);
+    assert.equal(await p.locator("#hubCards .hub-card").count(),1);
+    await p.click("#hubUndo");
+    await p.waitForFunction(()=>!project.projects.find(x=>x.id==="Handle.scad").archived&&!managing);
+    assert.equal(await p.locator("#hubCards .hub-card").count(),2);
+    await p.locator('[data-project-id="Handle.scad"]').click();
+    await p.click("#managerArchive");
+    await p.waitForFunction(()=>project.projects.find(x=>x.id==="Handle.scad").archived&&!managing);
+    await p.click("#hubArchived");
+    assert.equal(await p.locator("#hubCards .hub-card").count(),1);
+    await p.click("#managerArchive");
+    await p.waitForFunction(()=>!project.projects.find(x=>x.id==="Handle.scad").archived&&!managing);
+    assert.equal(await p.locator("#hubCards .hub-card").count(),0);
+    await p.click("#hubAll");
+    await p.locator('[data-project-id="Handle.scad"]').click();
+    p.once("dialog",d=>d.accept());
+    await p.click("#managerCopy");
+    await p.waitForFunction(()=>project.projects.find(x=>x.id==="Handle copy.scad")&&!managing);
+    assert.equal(await p.innerText("#hubSelectedName"),"Handle copy");
+    // Return the two original fixture projects for the existing recovery test.
+    catalog=catalog.filter(x=>x.id!=="Handle copy.scad");
+    await p.evaluate(items=>{project.projects=items;renderProjects();},catalog);
+    await p.click("#hubClose");
+    await p.locator("#steps button").first().click();
     assert.equal(await p.locator("#projectList button").count(),2);
+    // The lightweight recent-project list uses the same favorite and label metadata.
+    await p.fill("#projectSearch","Workshop");
+    assert.equal(await p.locator("#projectList button").count(),1);
+    await p.fill("#projectSearch","");
+    await p.click("#manageProjects");await p.waitForSelector("#projectHub[open]");await p.click("#hubClose");
     // Recovery must retain the draft and active version without changing the source.
     let session;
     await p.route("**/lab-session",r=>{session=r.request().postDataJSON();return r.fulfill({json:{}});});
@@ -953,13 +1029,15 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await p.route("**/recent",r=>r.fulfill({json:{...home,welcome:false,name:"New handle label",id:"Handle.scad",revision:"test-revision",code,variants:{},resume:{...session.state,recovered:true}}}),{times:1});
     await p.route("**/lab-history",r=>r.fulfill({json:[{index:1,code:activeCode,note:"Saved version",request:{message:"Edit",parent:0}}]}),{times:1});
     await p.locator("#steps button").first().click();
-    await p.locator("#projectList button").last().click();
+    await p.locator('#projectList button[title="Handle.scad"]').click();
     await p.waitForFunction(()=>projectLoad===null&&!busy&&previousFull&&selectedRev===1);
     assert.equal(await p.inputValue("#promptText"),"Unsaved recovery draft");
     await p.unroute("**/project-manage");await p.unroute("**/lab-session");
     connected=false;
     await p.reload();
     await p.click("#connectSkip");
+    await p.waitForSelector("#projectHub[open]");
+    await p.click("#hubClose");
     await p.waitForSelector("#briefInput");
     assert(!await p.isVisible("#startup"));
     let releaseSpeech;

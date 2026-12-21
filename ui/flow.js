@@ -512,86 +512,235 @@ function setStage(i){
  requestAnimationFrame(draw);
 }
 new MutationObserver(()=>{$("printStats").textContent=$("analysis").textContent;}).observe($("analysis"),{childList:true});
+function catalogItems(){return Array.isArray(project?.projects)?project.projects:[];}
+function projectLabels(item){return Array.isArray(item?.labels)?item.labels.filter(t=>typeof t==="string"):[];}
+function projectDate(item,style="medium"){
+ const date=new Date(item.edited||0);
+ return item.edited&&Number.isFinite(date.getTime())?new Intl.DateTimeFormat(Locale.language==="sv"?"sv-SE":"en-GB",{dateStyle:style,timeStyle:"short"}).format(date):"";
+}
+function projectOrder(a,b,mode="recent",pinned=true){
+ return (pinned?Number(!!b.favorite)-Number(!!a.favorite):0)||
+   (mode==="name"?a.name.localeCompare(b.name,Locale.language,{sensitivity:"base"}):(b.edited||0)-(a.edited||0))||
+   a.name.localeCompare(b.name,Locale.language,{sensitivity:"base"});
+}
+function projectMatch(item,query){return [item.name,item.id,...projectLabels(item)].join(" ").toLocaleLowerCase().includes(query);}
+function paintProjectThumbnail(container,item){
+ container.replaceChildren();
+ if(item.image?.startsWith("data:image/jpeg;base64,")){
+   const img=new Image();img.alt="";img.loading="lazy";
+   img.onerror=()=>container.textContent="◇";img.src=item.image;container.append(img);
+ }else container.textContent="◇";
+}
 function renderProjects(){
  const list=$("projectList"),scroll=list.scrollTop;
  list.replaceChildren();
- const all=[...(project?.projects||[])];
+ const all=catalogItems();
  const query=$("projectSearch").value.trim().toLocaleLowerCase();
- const items=all.filter(p=>!!p.archived===$("showArchived").checked &&
-   (!query||(p.name+" "+p.id).toLocaleLowerCase().includes(query))).sort((a,b)=>(b.edited||0)-(a.edited||0));
- $("manageProjects").disabled=!all.length;
+ const items=all.filter(p=>!!p.archived===$("showArchived").checked&&projectMatch(p,query)).sort((a,b)=>projectOrder(a,b));
+ $("manageProjects").disabled=false;
  $("noProjects").hidden=!!items.length;
  $("noProjects").textContent=all.length?"No matching projects.":"Your projects will appear here.";
- const format=new Intl.DateTimeFormat(Locale.language==="sv"?"sv-SE":"en-GB",{dateStyle:"medium",timeStyle:"short"});
  for(const item of items){
    const b=add(list,"button");b.title=item.id;
    if(item.id===project.id)b.setAttribute("aria-current","true");
-   const icon=add(b,"span","◇");
-   if(item.image?.startsWith("data:image/jpeg;base64,")){
-     const img=new Image();img.alt="";img.loading="lazy";
-     img.onerror=()=>icon.textContent="◇";img.src=item.image;icon.replaceChildren(img);
-   }
+   const icon=add(b,"span");paintProjectThumbnail(icon,item);
    const details=add(b,"div");
    add(details,"strong",item.name);
-   if(item.edited){
-     const time=add(details,"time",format.format(item.edited));
-     time.dateTime=new Date(item.edited).toISOString();
-     time.title=(Locale.language==="sv"?"Senast ändrad":"Last edited")+" · "+time.textContent;
-   }
+   const edited=projectDate(item);
+   if(edited){const time=add(details,"time",edited);time.dateTime=new Date(item.edited).toISOString();}
    b.onclick=()=>fileAction(()=>load("recent",{id:item.id}));
    if(item.available===false){b.title=Locale.translate("Project file is missing");b.disabled=true;}
-   b.oncontextmenu=e=>{e.preventDefault();openManager(item.id);};
+   b.oncontextmenu=e=>{e.preventDefault();openProjectHub(item.id);};
  }
  list.scrollTop=scroll;
+ if($("projectHub").open)renderProjectHub();
 }
 new MutationObserver(renderProjects).observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
 $("projectSearch").oninput=renderProjects;
 $("showArchived").onchange=renderProjects;
-function managerItem(){return project?.projects?.find(p=>p.id===$("managerProject").value);}
-function managerSelection(){
+
+let hubSelected=null,hubFilter="all",hubSort="recent",hubLayout="grid",managing=false,hubUndo=null;
+try{
+ const prefs=JSON.parse(localStorage.getItem("cadaver.projectLibrary")||"{}");
+ if(["recent","name"].includes(prefs.sort))hubSort=prefs.sort;
+ if(["grid","list"].includes(prefs.layout))hubLayout=prefs.layout;
+}catch{}
+function saveHubPrefs(){try{localStorage.setItem("cadaver.projectLibrary",JSON.stringify({sort:hubSort,layout:hubLayout}));}catch{}}
+function managerItem(){return catalogItems().find(p=>p.id===hubSelected);}
+function hubStatus(text=""){
+ $("managerStatus").textContent=text;
+ $("hubUndo").hidden=!hubUndo;
+}
+function resetHubEditor(){ $("hubRenameForm").hidden=true;$("hubTag").value="";}
+function hubControlState(){
+ for(const id of ["hubClose","hubImport","hubNew","hubSearch","hubAll","hubFavorites","hubArchived","hubRecent","hubAZ","hubGrid","hubList","hubUndo"])$(id).disabled=managing;
+ $("hubCards").inert=managing;
+ const item=managerItem(),locked=managing||!item;
+ $("hubOpen").disabled=locked||item?.available===false;
+ $("hubFavorite").disabled=locked;
+ $("managerCopy").disabled=locked||item?.available===false;
+ $("managerArchive").disabled=locked;
+ $("hubRename").disabled=locked;
+ $("managerRename").disabled=locked;
+ $("managerName").disabled=locked;
+ $("hubCancelRename").disabled=locked;
+ $("hubTag").disabled=locked||projectLabels(item).length>=6;
+ $("hubAddTag").disabled=$("hubTag").disabled;
+ $("hubLabels").inert=managing;
+ $("projectsButton").setAttribute("aria-expanded",String($("projectHub").open));
+}
+function renderHubInspector(){
  const item=managerItem();
- $("managerName").value=item?.name||"";
- $("managerRename").disabled=!item;
- $("managerCopy").disabled=!item||item.available===false;
- $("managerArchive").disabled=!item;
- $("managerArchive").textContent=item?.archived?"Restore from archive":"Archive";
+ $("hubInspector").hidden=!item;
+ $("projectHub").dataset.empty=String(!item);
+ if(!item){hubControlState();return;}
+ paintProjectThumbnail($("hubPreview"),item);
+ $("hubSelectedName").textContent=item.name;
+ $("hubSelectedStatus").textContent=[
+   item.id===project.id?Locale.translate("Current project"):null,
+   item.available===false?Locale.translate("Project file is missing"):null,
+   item.archived?Locale.translate("Archived"):null,
+   item.favorite?Locale.translate("Favorite"):null
+ ].filter(Boolean).join(" · ")||Locale.translate("Saved locally");
+ $("hubFavorite").textContent=item.favorite?"★":"☆";
+ $("hubFavorite").setAttribute("aria-pressed",String(!!item.favorite));
+ $("hubFavorite").title=Locale.translate(item.favorite?"Remove from favorites":"Add to favorites");
+ $("hubFavorite").setAttribute("aria-label",$("hubFavorite").title);
+ $("hubOpen").textContent=item.id===project.id&&!welcome?"Return to project →":"Open project →";
+ $("hubEdited").textContent=projectDate(item)||"—";
+ $("hubFile").textContent=String(item.id||"");$("hubFile").title=String(item.id||"");
+ $("managerArchive").textContent=item.archived?"Restore from archive":"Archive";
+ const labels=$("hubLabels");labels.replaceChildren();
+ for(const tag of projectLabels(item)){
+   const b=add(labels,"button",tag+" ×");b.dataset.verbatim="";
+   b.title=Locale.translate("Remove label")+" · "+tag;
+   b.setAttribute("aria-label",b.title);
+   b.onclick=()=>manage("labels",{labels:projectLabels(item).filter(t=>t!==tag)});
+ }
+ $("hubTag").placeholder=projectLabels(item).length>=6?"Six labels maximum":"Add label";
+ hubControlState();
 }
-function openManager(id){
- if(!project?.projects?.length||busy||pendingTurn||reviewing)return;
- const list=$("managerProject");list.replaceChildren();
- for(const item of project.projects)option(list,item.name+(item.archived?" · "+Locale.translate("Archived"):""),item.id);
- list.value=id&&project.projects.some(p=>p.id===id)?id:project.projects[0].id;
- managerSelection();$("managerStatus").textContent="";$("projectManager").showModal();
+function selectHub(id){
+ if(managing||!catalogItems().some(p=>p.id===id))return;
+ if(hubSelected!==id){hubSelected=id;resetHubEditor();}
+ for(const card of $("hubCards").children)card.setAttribute("aria-pressed",String(card.dataset.projectId===id));
+ renderHubInspector();
 }
-$("manageProjects").onclick=()=>openManager(project.id);
-$("managerProject").onchange=()=>{managerSelection();$("managerStatus").textContent="";};
-$("managerClose").onclick=()=>$("projectManager").close();
-let managing=false;
-$("projectManager").oncancel=e=>{if(managing)e.preventDefault();};
-async function manage(action){
- const item=managerItem();if(!item||managing)return;
- const name=$("managerName").value.trim();
- if(action==="rename"&&(!name||name!==projectTitle(name,false)))return $("managerStatus").textContent="Choose a valid project name.";
- if(action==="duplicate"&&!confirm(Locale.translate("Copy saved source, variants, history and references? Local workspace changes are not copied.")))return;
- managing=true;
- const controls=["managerProject","managerName","managerRename","managerCopy","managerArchive","managerClose"];
- controls.forEach(id=>$(id).disabled=true);$("managerStatus").textContent="Saving project catalog…";
+function renderProjectHub(){
+ const all=catalogItems(),query=$("hubSearch").value.trim().toLocaleLowerCase();
+ const active=all.filter(p=>!p.archived),favorites=active.filter(p=>p.favorite),archived=all.filter(p=>p.archived);
+ const candidates=hubFilter==="archived"?archived:hubFilter==="favorites"?favorites:active;
+ const items=candidates.filter(p=>projectMatch(p,query)).sort((a,b)=>projectOrder(a,b,hubSort,hubFilter!=="archived"));
+ const label=(n,key)=>n+" "+Locale.translate(key);
+ $("hubSummary").textContent=[label(active.length,"active"),label(favorites.length,"favorites"),label(archived.length,"archived")].join(" · ");
+ $("hubResults").textContent=items.length+" / "+candidates.length+" "+Locale.translate("projects");
+ for(const [id,value] of [["hubAll","all"],["hubFavorites","favorites"],["hubArchived","archived"]])$(id).setAttribute("aria-pressed",String(hubFilter===value));
+ $("hubRecent").setAttribute("aria-pressed",String(hubSort==="recent"));$("hubAZ").setAttribute("aria-pressed",String(hubSort==="name"));
+ $("hubGrid").setAttribute("aria-pressed",String(hubLayout==="grid"));$("hubList").setAttribute("aria-pressed",String(hubLayout==="list"));
+ const root=$("hubCards"),scroll=$("hubLibrary").scrollTop;root.dataset.layout=hubLayout;root.replaceChildren();
+ if(!items.some(p=>p.id===hubSelected)){hubSelected=items[0]?.id||null;resetHubEditor();}
+ for(const item of items){
+   const card=add(root,"button");card.className="hub-card";card.type="button";card.dataset.projectId=item.id;
+   card.setAttribute("aria-pressed",String(item.id===hubSelected));card.title=item.id;
+   const thumb=add(card,"span");thumb.className="hub-thumb";paintProjectThumbnail(thumb,item);
+   if(item.favorite){const star=add(thumb,"span","★");star.className="hub-fav";star.setAttribute("aria-label",Locale.translate("Favorite"));}
+   const body=add(card,"span");body.className="hub-card-body";
+   const name=add(body,"strong",item.name);name.dataset.verbatim="";
+   const date=projectDate(item);
+   if(date){const time=add(body,"time",date);time.dataset.verbatim="";time.dateTime=new Date(item.edited).toISOString();}
+   const status=item.available===false?"Project file is missing":item.id===project.id?"Current project":item.archived?"Archived":"";
+   if(status){const st=add(body,"small",status);st.className="hub-state";}
+   const tags=add(body,"span");tags.className="hub-tags";tags.dataset.verbatim="";
+   for(const tag of projectLabels(item)){const chip=add(tags,"span",tag);chip.className="hub-tag";}
+   if(!tags.children.length)tags.hidden=true;
+   card.onclick=()=>selectHub(item.id);
+   card.ondblclick=()=>{selectHub(item.id);openSelectedProject();};
+ }
+ $("hubEmpty").hidden=!!items.length;
+ $("hubClearSearch").hidden=!query;
+ $("hubEmptyTitle").textContent=query?"No matching projects.":hubFilter==="favorites"?"No favorite projects yet.":hubFilter==="archived"?"No archived projects.":"No projects yet";
+ $("hubEmptyNote").textContent=query?"Try another name or label.":hubFilter==="favorites"?"Select a project and use the star to mark it as a favorite.":hubFilter==="archived"?"Archived projects stay on disk and can be restored here.":"Start a project or open an existing SCAD file.";
+ $("hubLibrary").scrollTop=scroll;
+ renderHubInspector();
+}
+function openProjectHub(id){
+ if(!project||projectLoad||pendingTurn||reviewing||managing||updating||$("startup").open)return;
+ const item=catalogItems().find(p=>p.id===(id||project.id||hubSelected));
+ hubSelected=item?.id||null;hubFilter=item?.archived?"archived":"all";
+ $("hubSearch").value="";resetHubEditor();hubUndo=null;hubStatus();
+ if(!$("projectHub").open)$("projectHub").showModal();
+ renderProjectHub();$("hubSearch").focus();
+}
+function closeProjectHub(){if(!managing&&$("projectHub").open)$("projectHub").close();}
+function openSelectedProject(){
+ const item=managerItem();if(!item||item.available===false||managing)return;
+ closeProjectHub();
+ if(item.id===project.id&&!welcome)return;
+ fileAction(()=>load("recent",{id:item.id}));
+}
+$("projectsButton").setAttribute("aria-haspopup","dialog");
+$("projectsButton").onclick=()=>openProjectHub();
+$("manageProjects").onclick=()=>openProjectHub(project.id);
+$("hubClose").onclick=closeProjectHub;
+$("projectHub").oncancel=e=>{if(managing)e.preventDefault();};
+$("projectHub").onclose=()=>{$("projectsButton").setAttribute("aria-expanded","false");resetHubEditor();};
+$("hubSearch").oninput=()=>{if(!managing)renderProjectHub();};
+$("hubClearSearch").onclick=()=>{$("hubSearch").value="";renderProjectHub();$("hubSearch").focus();};
+for(const [id,filter] of [["hubAll","all"],["hubFavorites","favorites"],["hubArchived","archived"]])$(id).onclick=()=>{hubFilter=filter;resetHubEditor();renderProjectHub();};
+$("hubRecent").onclick=()=>{hubSort="recent";saveHubPrefs();renderProjectHub();};
+$("hubAZ").onclick=()=>{hubSort="name";saveHubPrefs();renderProjectHub();};
+$("hubGrid").onclick=()=>{hubLayout="grid";saveHubPrefs();renderProjectHub();};
+$("hubList").onclick=()=>{hubLayout="list";saveHubPrefs();renderProjectHub();};
+$("hubOpen").onclick=openSelectedProject;
+$("hubNew").onclick=()=>{closeProjectHub();if(welcome){$("briefInput").focus();return;}$("newProject").click();};
+$("hubImport").onclick=()=>{closeProjectHub();$("open").click();};
+$("hubRename").onclick=()=>{
+ const item=managerItem();if(!item)return;
+ $("hubRenameForm").hidden=false;$("managerName").value=item.name;$("managerName").focus();$("managerName").select();
+};
+$("hubCancelRename").onclick=()=>{$("hubRenameForm").hidden=true;$("hubRename").focus();};
+async function manage(action,payload={},target=null){
+ const item=target||managerItem();if(!item||managing)return;
+ const owner=project,previousIds=new Set(catalogItems().map(p=>p.id));
+ managing=true;hubControlState();hubStatus("Saving project catalog…");
  try{
    await persistFlow();
-   const r=await api("project-manage",{id:item.id,action,name,archived:!item.archived});
+   const r=await api("project-manage",{id:item.id,action,...payload});
    if(!Array.isArray(r.projects))throw Error(Locale.translate("Project catalog unavailable."));
+   if(owner!==project)return;
    project.projects=r.projects;
-   if(action==="rename"&&item.id===project.id){project.name=name;$("projectName").textContent=name;$("refTitle").textContent="References · "+name;briefState();}
-   const list=$("managerProject");list.replaceChildren();
-   for(const p of project.projects)option(list,p.name+(p.archived?" · "+Locale.translate("Archived"):""),p.id);
-   list.value=item.id;renderProjects();
-   $("managerStatus").textContent=action==="duplicate"?"Saved project copied.":action==="archive"?(item.archived?"Project restored.":"Project archived. Files are unchanged."):"Display name saved.";
- }catch(e){$("managerStatus").textContent=e.message;}
- finally{managing=false;controls.forEach(id=>$(id).disabled=false);managerSelection();}
+   if(action==="duplicate"){const copy=r.projects.find(p=>!previousIds.has(p.id));if(copy){hubSelected=copy.id;hubFilter="all";$("hubSearch").value="";}}
+   if(action==="rename"&&item.id===project.id){project.name=payload.name;$("projectName").textContent=payload.name;$("refTitle").textContent="References · "+payload.name;briefState();}
+   if(action==="archive"&&!payload.archived)hubUndo=null;
+   if(action==="archive"&&payload.archived)hubUndo={id:item.id,archived:false};
+   resetHubEditor();renderProjects();
+   hubStatus(action==="duplicate"?"Saved project copied.":action==="archive"?(payload.archived?"Project archived. Files are unchanged.":"Project restored."):action==="favorite"?(payload.favorite?"Added to favorites.":"Removed from favorites."):action==="labels"?"Labels saved.":"Display name saved.");
+ }catch(e){hubStatus(e.message);}
+ finally{managing=false;hubControlState();}
 }
-$("managerRename").onclick=()=>manage("rename");
-$("managerCopy").onclick=()=>manage("duplicate");
-$("managerArchive").onclick=()=>manage("archive");
+$("hubRenameForm").onsubmit=e=>{
+ e.preventDefault();const name=$("managerName").value.trim();
+ if(!name||name!==projectTitle(name,false))return hubStatus("Choose a valid project name.");
+ manage("rename",{name});
+};
+$("managerCopy").onclick=()=>{
+ if(!confirm(Locale.translate("Copy saved source, variants, history and references? Local workspace changes are not copied.")))return;
+ manage("duplicate");
+};
+$("managerArchive").onclick=()=>{const item=managerItem();if(item)manage("archive",{archived:!item.archived});};
+$("hubFavorite").onclick=()=>{const item=managerItem();if(item)manage("favorite",{favorite:!item.favorite});};
+$("hubTagForm").onsubmit=e=>{
+ e.preventDefault();const item=managerItem(),tag=$("hubTag").value.trim();
+ if(!item||!tag)return;
+ const labels=projectLabels(item);
+ if(labels.some(t=>t.toLocaleLowerCase()===tag.toLocaleLowerCase()))return hubStatus("This label already exists.");
+ if(labels.length>=6||[...tag].length>24||/[\x00-\x1f\x7f]/.test(tag))return hubStatus("Use up to six labels of 1–24 characters.");
+ manage("labels",{labels:[...labels,tag]});
+};
+$("hubUndo").onclick=()=>{
+ if(!hubUndo||managing)return;const item=catalogItems().find(p=>p.id===hubUndo.id);
+ if(item)manage("archive",{archived:hubUndo.archived},item);
+};
 async function openFlow(route){
  welcome=!!project.welcome;
  flow=welcome?{}:await api("lab-flow");
@@ -695,4 +844,4 @@ $("resizePanel").onpointermove=e=>{
 };
 $("startup").oncancel=e=>e.preventDefault();
 $("startup").showModal();
-load("init").catch(e=>{$("startup").close();msg(e.message);});
+load("init").then(()=>{if(welcome)openProjectHub();}).catch(e=>{$("startup").close();msg(e.message);});

@@ -515,11 +515,99 @@ body.intake #settingsButton,body.final #settingsButton{margin-left:auto}
 #projectSearch{width:100%;margin:12px 0 6px;padding:8px;box-sizing:border-box}
 .archive-toggle{display:flex;align-items:center;gap:6px;color:#b9b1a8;font-size:12px;margin:6px 0 10px}
 #manageProjects{font-size:12px;color:#c7bbb0;margin-top:8px}
-#projectManager{width:min(480px,calc(100vw - 28px));padding:23px;border:1px solid #554441;border-radius:12px;background:#1a1a1c;color:#fff4e6;box-sizing:border-box}
-#projectManager::backdrop{background:#0b0b0dc9}
-#projectManager label{display:block;margin:12px 0 4px}#projectManager select,#projectManager input{width:100%;box-sizing:border-box;padding:8px}
-#projectManager .manager-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
-#managerStatus{min-height:1.4em;font-size:12px;color:#e5a487;overflow-wrap:anywhere}
+
+/* A project browser, not a settings dialog. The selected card drives its inspector. */
+#projectHub{box-sizing:border-box;width:min(1240px,calc(100vw - 36px));height:min(790px,calc(100vh - 42px));max-width:none;max-height:none;padding:0;border:1px solid #484448;border-radius:15px;background:#18191b;color:#fff4e4;overflow:hidden;box-shadow:0 25px 100px #0008}
+#projectHub[open]{display:flex;flex-direction:column}
+#projectHub::backdrop{background:#0b0c0dc9;backdrop-filter:blur(4px)}
+#projectHub h2,#projectHub h3,#projectHub p{margin:0}
+#projectHub input{min-width:0;box-sizing:border-box;width:100%;background:#242527;color:#fff4e4;border:1px solid #48474a;border-radius:7px;padding:10px;font:inherit}
+#projectHub button{white-space:normal;line-height:1.2}
+#projectHub button:focus-visible,#projectHub input:focus-visible{outline:2px solid #ed796b;outline-offset:2px}
+.hub-header{display:flex;gap:18px;align-items:center;justify-content:space-between;padding:24px 26px 18px;flex:none}
+.hub-header h2{font-size:30px;font-weight:650;letter-spacing:-.7px}
+#hubSummary{font-size:13px;color:#b1aba5;margin-top:4px!important}
+.hub-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#projectHub .hub-primary{background:#bd352b;border-color:#e35e50;color:#fff2e4;font-weight:650;padding:11px 16px}
+#projectHub .hub-primary:hover:not(:disabled){background:#d24437}
+#hubClose{min-width:36px;font-size:23px;background:transparent;border-color:transparent}
+.hub-toolbar{display:flex;align-items:center;gap:9px;flex-wrap:wrap;padding:0 26px 18px;border-bottom:1px solid #363538;flex:none}
+#hubSearch{flex:1;min-width:180px;max-width:370px}
+.hub-segments{display:flex;align-items:center;gap:2px;background:#202123;border:1px solid #38383a;padding:3px;border-radius:8px}
+.hub-segments button{background:transparent;border:1px solid transparent;padding:8px 11px;color:#c7c1bc;font-size:12px}
+.hub-segments button[aria-pressed=true]{background:#393032;color:#ffe1ce;border-color:#6e4743}
+.hub-layout{margin-left:auto}.hub-layout button{display:grid;place-items:center;min-width:32px;height:32px;padding:5px}
+.hub-body{display:grid;grid-template-columns:minmax(0,1fr) 315px;flex:1;min-height:0}
+#hubLibrary{min-width:0;overflow:auto;padding:17px 26px 26px;scrollbar-width:thin}
+#hubResults{color:#aba49e;font-size:12px;margin:0 0 12px}
+#hubCards{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:13px;align-items:start}
+.hub-card{display:flex!important;flex-direction:column;align-items:stretch;text-align:left;overflow:hidden;padding:0;border:1px solid #3b3b3e;background:#212224;border-radius:10px;min-width:0;width:100%;transition:border-color .15s,background .15s}
+.hub-card:hover{background:#282628;border-color:#77514a}
+.hub-card[aria-pressed=true]{border-color:#e46758;background:#302525;box-shadow:0 0 0 1px #e46758 inset}
+.hub-card .hub-thumb,.hub-preview{position:relative;display:grid;place-items:center;overflow:hidden;background:radial-gradient(ellipse at 55% 35%,#343436,#232426);aspect-ratio:16/10;color:#a49b92;font-size:40px}
+.hub-thumb img,.hub-preview img{width:100%;height:100%;object-fit:contain;display:block}
+.hub-card .hub-thumb img{object-fit:contain}
+.hub-fav{position:absolute;top:7px;right:7px;font-size:17px;line-height:1;background:#18191bd9;color:#ffbe87;border-radius:5px;padding:4px 5px}
+.hub-card-body{display:flex;flex-direction:column;gap:5px;padding:12px 11px;min-width:0;min-height:82px;width:100%;box-sizing:border-box}
+.hub-card-body strong{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block}
+.hub-card-body time,.hub-card-body small{font-size:11px;color:#b8afa6}
+.hub-card-body small{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hub-card-body .hub-state{color:#e5a89a}
+.hub-tags{display:flex;flex-wrap:wrap;gap:4px;min-width:0}
+.hub-tag{border-radius:4px;background:#3d3431;color:#e3c3af;font-size:10px;padding:3px 6px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#hubCards[data-layout=list]{display:flex;flex-direction:column;gap:7px}
+#hubCards[data-layout=list] .hub-card{flex-direction:row;align-items:center;min-height:70px}
+#hubCards[data-layout=list] .hub-thumb{width:94px;flex:none;aspect-ratio:4/3}
+#hubCards[data-layout=list] .hub-card-body{min-height:0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px 12px;padding:10px 12px}
+#hubCards[data-layout=list] .hub-tags{grid-column:1/-1}
+#hubInspector{border-left:1px solid #363538;background:#1e1f21;padding:18px;min-width:0;overflow:auto;scrollbar-width:thin}
+#hubInspector .hub-preview{aspect-ratio:2.1;border:1px solid #3d3b3d;border-radius:9px;margin-bottom:12px}
+.hub-inspector-title{display:flex;align-items:center;gap:8px;justify-content:space-between}
+#hubSelectedName{min-width:0;overflow-wrap:anywhere;font-size:20px;letter-spacing:-.3px}
+#hubFavorite{font-size:23px;flex:none;background:transparent;padding:5px 9px;border-color:#48474a;color:#c6b7a4}
+#hubFavorite[aria-pressed=true]{color:#ffbf8b;border-color:#8e634a;background:#3c2d27}
+#hubSelectedStatus{color:#c4aca0;font-size:12px;line-height:1.5;margin:6px 0 12px}
+#hubOpen{width:100%;margin-bottom:13px}
+.hub-meta{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 12px;margin:0 0 14px;padding:13px 0;border-top:1px solid #38383a;border-bottom:1px solid #38383a;font-size:12px}
+.hub-meta dt{color:#b4aaa1}.hub-meta dd{margin:0;color:#e5dacd;overflow-wrap:anywhere}
+.hub-label-heading{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:12px;margin-bottom:8px}
+.hub-label-heading small{color:#b1a69b;font-size:11px}
+#hubLabels{display:flex;flex-wrap:wrap;gap:5px}
+#hubLabels button{max-width:100%;background:#403430;border-color:#694b41;color:#f5d6be;padding:5px 8px;overflow-wrap:anywhere;font-size:12px}
+#hubTagForm{display:flex;gap:5px;margin:7px 0 14px}
+#hubTag{font-size:12px!important;padding:7px!important}
+#hubAddTag{flex:none;padding:6px 10px}
+.hub-manage{display:grid;gap:5px;border-top:1px solid #38383a;padding-top:12px}
+.hub-manage button{text-align:left;background:transparent;border-color:#3e3a39;padding:10px 12px;font-size:13px}
+.hub-manage button:hover:not(:disabled){background:#302625;border-color:#82544d}
+#hubRenameForm{margin-top:12px;padding:11px;background:#292629;border:1px solid #594342;border-radius:8px}
+#hubRenameForm label,#hubRenameForm small{font-size:12px;display:block;margin:5px 0;color:#c9b9ae}
+#hubRenameForm input{margin:5px 0}
+#hubRenameForm .hub-actions{margin-top:10px}
+#hubNotice{display:flex;align-items:center;justify-content:space-between;gap:12px;flex:none;padding:10px 24px;border-top:1px solid #393536;background:#252123}#hubNotice:has(#managerStatus:empty):has(#hubUndo[hidden]){display:none}
+#managerStatus{font-size:12px;line-height:1.5;color:#e6ad94;overflow-wrap:anywhere}#projectHub[data-empty=true] .hub-body{grid-template-columns:1fr}
+#hubEmpty{text-align:center;padding:70px 20px;color:#bdb2a6}
+#hubEmpty>span{display:block;font-size:45px;color:#93877e;margin-bottom:13px}
+#hubEmpty h3{color:#f2e4d7;margin-bottom:7px}
+#hubEmpty p{font-size:13px;line-height:1.45}
+#hubEmpty button{margin-top:15px}
+@media(max-width:850px){
+ #projectHub{width:calc(100vw - 18px);height:calc(100vh - 18px);border-radius:10px}
+ .hub-header{padding:16px;gap:10px}.hub-header h2{font-size:24px}
+ .hub-toolbar{padding:0 16px 12px;gap:6px}#hubSearch{max-width:none;flex-basis:100%}
+ .hub-segments button{padding:7px 8px}
+ .hub-body{grid-template-columns:minmax(0,1fr) 255px}
+ #hubLibrary{padding:13px}#hubCards{grid-template-columns:repeat(auto-fill,minmax(142px,1fr));gap:8px}
+ #hubInspector{padding:13px}
+}
+@media(max-width:560px){
+ .hub-header{align-items:flex-start}.hub-header .hub-actions{justify-content:flex-end}
+ .hub-header .hub-actions button{font-size:12px;padding:7px 9px}
+ .hub-body{display:block;overflow:auto}#hubLibrary,#hubInspector{overflow:visible}
+ #hubInspector{border-left:0;border-top:1px solid #363538}
+ #hubInspector .hub-preview{display:none}
+}
+
 #sessionStatus{color:#afa69d;font-size:11px;white-space:nowrap}
 #measurePanel{position:absolute;left:14px;top:66px;width:min(330px,calc(100% - 28px));box-sizing:border-box;padding:14px;background:#1a1a1cf5;border:1px solid #554441;border-radius:10px;box-shadow:0 10px 24px #0005;z-index:5}
 .measure-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}.measure-heading button{flex:none}
@@ -535,7 +623,7 @@ body.intake #settingsButton,body.final #settingsButton{margin-left:auto}
 @media(max-width:600px){.measurement-row{grid-template-columns:minmax(0,1fr)}.measurement-row .measure-actions{grid-column:1;grid-row:auto;justify-content:flex-start}.measurement-fields{grid-template-columns:1fr}}
 #projectList button{display:flex;align-items:center;gap:10px;padding:7px;background:transparent;border-color:transparent}
 #projectList span{flex:none;width:clamp(38px,4vw,56px);aspect-ratio:1;display:grid;place-items:center;background:#242325;border-radius:6px;color:#c0a99b;font-size:24px;overflow:hidden}
-#projectList img{width:100%;height:100%;object-fit:cover}
+#projectList img{width:100%;height:100%;object-fit:contain}
 #projectList div{min-width:0}
 #projectList strong{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
 #projectList time{display:block;font-size:12px;line-height:1.4;color:#bbb3a9;margin-top:3px}
@@ -570,6 +658,8 @@ header #approve{background:#bc3027;border-color:#e24c42;color:#fff0d6}
 /* Let the dark grid fall into the header without losing the red artwork. */
 header{isolation:isolate}
 .portrait{mix-blend-mode:screen;mask-image:radial-gradient(ellipse 66% 64% at 51% 50%,black 65%,transparent 100%)}
+header #projectsButton svg{display:inline-block;vertical-align:middle}
+@media(max-width:1000px){header #projectsButton{font-size:11px;padding:7px 5px}}
 header #settingsButton svg{display:inline-block;vertical-align:middle;margin-right:6px}
 @media(max-width:1400px){#settingsButton span{display:none}header #settingsButton svg{margin:0}}
 @media(max-width:860px){header #settingsButton{order:-1}}
@@ -686,7 +776,7 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
       <path d="M44 0H60L64 4V10L61 13L65 16V22L61 26H44ZM51 6V10H57V6ZM51 16V20H58V16Z"/>
       <path d="M87 0V6H74V10H83L87 14V22L83 26H67V20H80V16H71L67 12V4L71 0Z"/>
     </svg>
-    </div></div><button id="newProject">New</button><button id="open" data-icon="M2 18V5h7l3 3h10v10z M2 11h20">Open SCAD</button
+    </div></div><button id="projectsButton" data-icon="M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v7H3z M14 15h7v7h-7z">Projects</button><button id="newProject">New</button><button id="open" data-icon="M2 18V5h7l3 3h10v10z M2 11h20">Open SCAD</button
     ><button id="tool" data-icon="M3 6h18M3 12h18M3 18h18M8 3v6M16 9v6M9 15v6">
       Tools</button
     ><button id="edit" data-icon="M7 6l-6 6 6 6M17 6l6 6-6 6M14 3l-4 18">
@@ -764,11 +854,11 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
 <div id="resizePanel"></div>
 <div id="workflow" hidden>
 <section id="start">
-<nav id="projectRail"><h2>Projects</h2><button id="emptyBrief">＋ New project</button>
+<nav id="projectRail"><h2>Recent projects</h2><button id="emptyBrief">＋ New project</button>
 <button id="openExisting">Open SCAD</button>
 <input id="projectSearch" type="search" placeholder="Search projects" aria-label="Search projects" autocomplete="off">
 <label class="archive-toggle"><input type="checkbox" id="showArchived"> Archived only</label>
-<div id="projectList" data-verbatim></div><button id="manageProjects">Manage projects</button>
+<div id="projectList" data-verbatim></div><button id="manageProjects">Browse all projects →</button>
 <p id="noProjects">Your projects will appear here.</p></nav>
 <div id="briefForm">
 <span class="kicker" id="briefProject"></span>
@@ -991,14 +1081,43 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
   </form>
   <p id="measurementStatus" role="status" aria-live="polite"></p>
 </dialog>
-<dialog id="projectManager" aria-labelledby="managerTitle">
-  <h2 id="managerTitle">Manage projects</h2>
-  <label for="managerProject">Project</label><select id="managerProject" data-verbatim></select>
-  <label for="managerName">Display name</label><input id="managerName" maxlength="80" autocomplete="off">
-  <small>Renaming here does not move the SCAD file.</small>
-  <div class="manager-actions"><button id="managerRename">Rename</button><button id="managerCopy">Duplicate saved project</button><button id="managerArchive">Archive</button></div>
-  <p id="managerStatus" role="status" aria-live="polite"></p>
-  <button id="managerClose">Done</button>
+<dialog id="projectHub" aria-labelledby="hubTitle">
+  <div class="hub-header">
+    <div><h2 id="hubTitle">Projects</h2><p id="hubSummary" data-verbatim></p></div>
+    <div class="hub-actions"><button id="hubImport" data-icon="M2 18V5h7l3 3h10v10z M2 11h20">Open SCAD</button><button id="hubNew" class="hub-primary">＋ New project</button><button id="hubClose" aria-label="Close projects" title="Close projects">×</button></div>
+  </div>
+  <div class="hub-toolbar">
+    <input id="hubSearch" type="search" placeholder="Search projects or labels" aria-label="Search projects or labels" autocomplete="off">
+    <div class="hub-segments" role="group" aria-label="Project filter">
+      <button id="hubAll" aria-pressed="true">All projects</button><button id="hubFavorites" aria-pressed="false">Favorites</button><button id="hubArchived" aria-pressed="false">Archived</button>
+    </div>
+    <div class="hub-segments" role="group" aria-label="Sort projects"><button id="hubRecent" aria-pressed="true">Last edited</button><button id="hubAZ" aria-pressed="false">A–Z</button></div>
+    <div class="hub-segments hub-layout" role="group" aria-label="Project layout"><button id="hubGrid" aria-pressed="true" aria-label="Grid view" title="Grid view" data-icon="M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v7H3z M14 15h7v7h-7z"></button><button id="hubList" aria-pressed="false" aria-label="List view" title="List view" data-icon="M3 5h3M9 5h12M3 12h3M9 12h12M3 19h3M9 19h12"></button></div>
+  </div>
+  <div class="hub-body">
+    <div id="hubLibrary">
+      <div id="hubResults" data-verbatim></div>
+      <div id="hubCards" aria-label="Project library"></div>
+      <div id="hubEmpty" hidden><span aria-hidden="true">◇</span><h3 id="hubEmptyTitle">No projects yet</h3><p id="hubEmptyNote">Start a project or open an existing SCAD file.</p><button id="hubClearSearch" hidden>Clear search</button></div>
+    </div>
+    <div id="hubInspector" hidden aria-label="Selected project">
+      <div id="hubPreview" class="hub-preview"></div>
+      <div class="hub-inspector-title"><h3 id="hubSelectedName" data-verbatim></h3><button id="hubFavorite" aria-pressed="false" title="Add to favorites" aria-label="Add to favorites">☆</button></div>
+      <div id="hubSelectedStatus" data-verbatim></div>
+      <button id="hubOpen" class="hub-primary">Open project →</button>
+      <dl class="hub-meta"><dt>Last edited</dt><dd id="hubEdited" data-verbatim></dd><dt>File</dt><dd id="hubFile" data-verbatim></dd></dl>
+      <div class="hub-label-heading"><strong>Labels</strong><small>For finding projects</small></div>
+      <div id="hubLabels"></div>
+      <form id="hubTagForm"><input id="hubTag" maxlength="24" autocomplete="off" placeholder="Add label" aria-label="Add label"><button id="hubAddTag" type="submit" aria-label="Add label">＋</button></form>
+      <div class="hub-manage"><button id="hubRename">Rename project</button><button id="managerCopy">Duplicate saved project</button><button id="managerArchive">Archive</button></div>
+      <form id="hubRenameForm" hidden>
+        <label for="managerName">Display name</label><input id="managerName" maxlength="80" autocomplete="off" required>
+        <small>Renaming here does not move the SCAD file.</small>
+        <div class="hub-actions"><button id="managerRename" class="hub-primary" type="submit">Save name</button><button id="hubCancelRename" type="button">Cancel</button></div>
+      </form>
+    </div>
+  </div>
+  <div id="hubNotice"><p id="managerStatus" role="status" aria-live="polite"></p><button id="hubUndo" hidden>Undo archive</button></div>
 </dialog>
 <dialog id="projectLoading" aria-labelledby="projectLoadTitle" aria-describedby="projectLoadPhase projectLoadHint">
   <span id="projectLoadClock" aria-hidden="true"></span>

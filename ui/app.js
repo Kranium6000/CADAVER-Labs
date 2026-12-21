@@ -2457,7 +2457,7 @@ function feedback(state, detail) {
 }
 // Render only the committed geometry, without viewport effects or the build plate.
 function projectImage(g){
- const side=160, target=new T.WebGLRenderTarget(side,side), old=renderer.getRenderTarget();
+ const width=320,height=208,aspect=width/height,target=new T.WebGLRenderTarget(width,height),old=renderer.getRenderTarget();
  const scene=new T.Scene(), material=new T.MeshStandardMaterial({color:0xecd5b7,roughness:.8,side:T.DoubleSide});
  try{
    target.texture.colorSpace=T.SRGBColorSpace;
@@ -2468,19 +2468,21 @@ function projectImage(g){
    camera.position.copy(center).addScaledVector(new V(1,-1.45,1.15).normalize(),3*radius);
    camera.lookAt(center);camera.updateMatrixWorld();
    const bounds=g.boundingBox.clone().applyMatrix4(camera.matrixWorldInverse);
-   const extent=Math.max(bounds.max.x,bounds.max.y)*1.09;
-   camera.left=camera.bottom=-extent;camera.top=camera.right=extent;camera.updateProjectionMatrix();
+   const extent=Math.max(Math.abs(bounds.min.x)/aspect,bounds.max.x/aspect,Math.abs(bounds.min.y),bounds.max.y)*1.12;
+   camera.left=-extent*aspect;camera.right=extent*aspect;camera.bottom=-extent;camera.top=extent;camera.updateProjectionMatrix();
    const light=new T.DirectionalLight(0xfff7ef,2.5);
    light.position.set(-2,-4,6);
    scene.add(new T.Mesh(g,material),new T.AmbientLight(0xffeeee,1.1),light);
-   const pixels=new Uint8Array(side*side*4);
+   const pixels=new Uint8Array(width*height*4);
    renderer.setRenderTarget(target);renderer.render(scene,camera);
-   renderer.readRenderTargetPixels(target,0,0,side,side,pixels);
-   const canvas=document.createElement("canvas");canvas.width=canvas.height=side;
-   const ctx=canvas.getContext("2d"),image=ctx.createImageData(side,side);
-   for(let y=0;y<side;y++)image.data.set(pixels.subarray(y*side*4,(y+1)*side*4),(side-1-y)*side*4);
+   renderer.readRenderTargetPixels(target,0,0,width,height,pixels);
+   const canvas=document.createElement("canvas");canvas.width=width;canvas.height=height;
+   const ctx=canvas.getContext("2d"),image=ctx.createImageData(width,height);
+   for(let y=0;y<height;y++)image.data.set(pixels.subarray(y*width*4,(y+1)*width*4),(height-1-y)*width*4);
    ctx.putImageData(image,0,0);
-   return canvas.toDataURL("image/jpeg",.87);
+   let jpeg=canvas.toDataURL("image/jpeg",.87);
+   for(const quality of [.72,.56,.4]){if(jpeg.length<=80000)break;jpeg=canvas.toDataURL("image/jpeg",quality);}
+   return jpeg.length<=80000?jpeg:null;
  }finally{renderer.setRenderTarget(old);material.dispose();target.dispose();}
 }
 let thumbnailTimer;
