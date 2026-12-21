@@ -1,1 +1,1 @@
-Continuous visual bevel width including zero. Limit edge shading to finite segments and refresh material bindings when switching finishes. Preview only.
+Rebuilt visual bevels using finite edges shared by each smooth surface. Prevent triangle seams on rounded steps, chamfers and curved cutouts. Preview only.

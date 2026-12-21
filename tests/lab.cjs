@@ -135,10 +135,11 @@ const fs=require("fs"), assert=require("node:assert/strict");
       const sample=new T.BoxGeometry(10,10,10).toNonIndexed(),before=sample.attributes.position.array.slice();
       prepareBevel(sample);
       if(creaseLines.get(sample).length)throw Error("Convex cube should have no patina");
-      const tilt=sample.attributes.edgeTilt.array;
-      for(let j=0;j<tilt.length;j+=9){
-        if(tilt.slice(j,j+3).filter(x=>x===127).length!==2)throw Error("Box edge or coplanar diagonal error");
-      }
+      const starts=sample.attributes.rimStart.array;
+      if(new Set(starts).size!==6||starts.includes(0))throw Error("Cube surface grouping");
+      const cubeTree=bevelFields.get(sample).image.data;
+      // Four leaves plus three internal boxes per face, no diagonal.
+      for(const i of starts)if(cubeTree[i*4+3]-i!==22)throw Error("Cube diagonal");
       if(before.some((v,i)=>sample.attributes.position.array[i]!==v))throw Error("Geometry changed");
       if(sample.attributes.normal.array.some(x=>x!==0&&Math.abs(x)!==1))throw Error("Sharp cube rounded");
       const cylinder=new T.CylinderGeometry(8,8,12,32,1,false).toNonIndexed();
@@ -147,11 +148,10 @@ const fs=require("fs"), assert=require("node:assert/strict");
       const n=cylinder.attributes.normal,p=cylinder.attributes.position;
       for(let j=0;j<n.count;j++){
         if(Math.abs(n.getY(j))>.99)continue;
-        // Both caps must influence every side triangle, including the
-        // vertex opposite the explicit bevel. A diagonal must not show.
-        const {edgeMM,edgeTilt}=cylinder.attributes;
-        const distances=[0,1,2].filter(k=>edgeTilt.array[3*j+k]===127).map(k=>edgeMM.array[3*j+k]).sort((a,b)=>a-b);
-        if(distances.length!==2||distances[0]>.0001||Math.abs(distances[1]-12)>.0001)throw Error("Rim gap "+j+" "+distances);
+        const start=cylinder.attributes.rimStart.getX(j);
+        if(!start||start!==cylinder.attributes.rimStart.getX(0))throw Error("Split cylinder wall");
+        if(bevelFields.get(cylinder).image.data[4*start+3]-start!==64*6-2)
+          throw Error("Cylinder wall must see all 64 rim segments");
         if((p.getX(j)*n.getX(j)+p.getZ(j)*n.getZ(j))/8<.9999)throw Error("Facet band on cylinder");
       }
       cylinder.dispose();
@@ -173,8 +173,11 @@ const fs=require("fs"), assert=require("node:assert/strict");
         101,.01,0, 1,0,0, 50,.002,0
       ],3));
       grazing.computeVertexNormals();prepareBevel(grazing);
-      const run=grazing.attributes.edgeRun.array;
-      if(run[8]<99||run[2]!==-1||run[19]<99)throw Error("Unbounded tangent "+run);
+      const start=grazing.attributes.rimStart.getX(0),tree=bevelFields.get(grazing).image.data;
+      if(!start||start!==grazing.attributes.rimStart.getX(6)||tree[4*start+3]!==start+4)
+        throw Error("Split grazing surface");
+      const ends=[tree[4*start],tree[4*start+4]].sort((a,b)=>a-b);
+      if(ends[0]!==0||ends[1]!==1)throw Error("Unbounded tangent");
       grazing.dispose();
       $("bevel").value=0;style();
       if(mesh.material.onBeforeCompile!==bevelBone||bevelWidth.value!==0)throw Error("Bevel off");
@@ -438,12 +441,6 @@ const fs=require("fs"), assert=require("node:assert/strict");
       delete window.testPositions;
     });
     assert.deepEqual(await p.evaluate(()=>preferences()),savedQuality);
-    const review=await browser.newPage();
-    await review.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*3})));
-    await review.setContent('<style>body{margin:0}img{display:block}</style>'+
-      [directView,stillView,rasterViewShot].map(b=>'<img src="data:image/png;base64,'+b.toString("base64")+'">').join(""));
-    await review.locator("body").screenshot({path:"Bone.png"});
-    await review.close();
     await p.evaluate(()=>{
       $("progressive").checked=false;$("contactAO").value=0;applyView();
       if(settlePass.count||settlePass.targets)throw Error("Refinement remained active");
@@ -453,6 +450,27 @@ const fs=require("fs"), assert=require("node:assert/strict");
       $("color").value="#8fbccc";$("finish").selectedIndex=2;style();
       if(!fibres.material.color.equals(mesh.material.color)||fibres.material.metalness!==mesh.material.metalness||fibres.material.roughness!==mesh.material.roughness)throw Error("Frizz material mismatch");
     });
+    // Exercise real chamfers, a rounded step, and an arch under the same wall.
+    const scad=fs.readdirSync(".").find(dir=>dir.startsWith("OpenSCAD-")&&fs.existsSync(dir+"/openscad.com"));
+    require("node:child_process").execFileSync(scad?require("path").resolve(scad,"openscad.com"):"openscad",
+      ["--export-format","binstl","-o","rim.stl","tests/rim.scad"]);
+    const fixture=await p.evaluate(encoded=>{
+      const bytes=Uint8Array.from(atob(encoded),ch=>ch.charCodeAt(0));
+      $("finish").value="Carved bone";$("bevel").value=.32;$("hair").checked=false;
+      $("color").value="#ebd9c2";$("contactAO").value=64;
+      display(bytes.buffer,true);
+      zoom=5.7;pitch=.62;yaw=.14;target.set(6.7,1.,39.4);applyView();
+      const image=renderer.domElement.toDataURL();
+      const attr=mesh.geometry.attributes;
+      if(!bevelFields.has(mesh.geometry)||!attr.rimStart.array.some(v=>v>0))throw Error("Missing step bevel");
+      return image.split(",")[1];
+    },fs.readFileSync("rim.stl").toString("base64"));
+    const review=await browser.newPage();
+    await review.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*4})));
+    await review.setContent('<style>body{margin:0}img{display:block}</style>'+
+      [directView,stillView,rasterViewShot,Buffer.from(fixture,"base64")].map(b=>'<img src="data:image/png;base64,'+b.toString("base64")+'">').join(""));
+    await review.locator("body").screenshot({path:"Bone.png"});
+    await review.close();
     const home={welcome:true,name:"",code:"// CADAVER LABS blank project",variants:{},projects:[{name:"Handle",id:"Handle.scad",edited:1700000000000},{name:"Organizer",id:"Organizer.scad",image:thumbnail,edited:1750000000000}]};
     await p.route("http://127.0.0.1/home",r=>r.fulfill({json:home}));
     await p.route("http://127.0.0.1/new",r=>r.fulfill({json:{name:"Sample",code:"// CADAVER LABS blank project",variants:{}}}));

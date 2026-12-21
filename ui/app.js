@@ -1024,7 +1024,7 @@ function polishedBone(shader){
     .replace("normal-.049*slope","normal-.018*slope")
     .replace("grainAmount*(vein-.5)*vec3(.13,.21,.29)","grainAmount*(vein-.5)*vec3(.055,.105,.17)");
 }
-function polishedBevel(shader){polishedBone.call(this,shader);bevelShader(shader);}
+function polishedBevel(shader){polishedBone.call(this,shader);bevelShader.call(this,shader);}
 function boneSurface(shader){
   softenShadow(shader);
   Object.assign(shader.uniforms,{grainAmount,bonePores,boneFibres,boneScatter});
@@ -1098,10 +1098,9 @@ function boneSurface(shader){
     #include <opaque_fragment>`);
 }
 // Exact STL edge adjacency, stored once on each full-resolution preview.
-// Three interpolated distances cover each triangle and its incident rims.
 function prepareBevel(g){
   const pos=g.attributes.position.array,norm=g.attributes.normal.array;
-  const count=pos.length/3,dist=new Float32Array(pos.length),runout=new Float32Array(pos.length),weights=new Int8Array(pos.length);
+  const count=pos.length/3,pairs=[];
   // Group adjacent smooth triangles, retaining whether each patch actually
   // touches a concave edge. A convex rim separates the face from its sides.
   // Share shading normals only through genuinely adjacent, shallow edges.
@@ -1145,7 +1144,7 @@ function prepareBevel(g){
         }
       }
       const left=root(i/3),right=root(Math.floor(other/3));
-      if(cosine>.99){
+      if(cosine>.94){
         if(left!==right){parent[right]=left;contact[left]|=contact[right];}
         continue;
       }
@@ -1158,77 +1157,10 @@ function prepareBevel(g){
         contact[left]=contact[right]=1;
         creases.push(u,v,Math.round(255*Math.sqrt(Math.min(1,1-cosine))));
       }
-      if(cosine>.9063)continue;
-      const amount=direction*Math.round(127*Math.min(1,Math.sqrt((1-cosine)/(1+cosine))));
-      for(const vertex of [i+k,other]){
-        const col=vertex%3,offset=(vertex-col)*3+col;
-        const height=c.fromArray(pos,3*vertex).sub(a).cross(b).length();
-        dist[3*vertex+col]=height;
-        // Distance past the finite segment. Only the opposite vertex can
-        // project outside, so one affine coordinate handles either end.
-        const along=c.fromArray(pos,3*vertex).sub(a).dot(b);
-        const length=c.fromArray(pos,3*v).distanceTo(a);
-        if(along<0||along>length){
-          const base=vertex-vertex%3;
-          const first=base+(col+1)%3,second=base+(col+2)%3;
-          const far=ids[first]===(along<0?ids[v]:ids[u])?first:second;
-          runout[3*far+col]=-length;
-          runout[3*vertex+col]=Math.max(-along,along-length);
-        }
-        weights[offset]=weights[offset+3]=weights[offset+6]=amount;
-      }
+      if(cosine<=.9063)pairs.push(i+k,other);
     }
   }
-  // A diagonal through a strip splits each rim between two triangles.
-  // Collect the inward gradients at both ends of each real bevel, within
-  // the smooth fan only. Do not extend through a turn or a sign change.
-  const sums=new Float32Array(pos.length),rim=new Int8Array(count);
-  for(let i=0;i<count;i+=3){
-    for(let k=0;k<3;k++){
-      const tilt=weights[i*3+k];
-      if(!tilt)continue;
-      const u=i+(k+1)%3,v=i+(k+2)%3;
-      a.fromArray(pos,u*3);
-      b.fromArray(pos,v*3).sub(a).normalize();
-      c.fromArray(pos,(i+k)*3).sub(a);
-      c.addScaledVector(b,-c.dot(b)).normalize();
-      for(const vertex of [u,v]){
-        const r=cornerRoot(vertex);
-        na.fromArray(sums,r*3);
-        if(rim[r]&&(rim[r]*tilt<0||na.dot(c)<.94)){rim[r]=-128;continue;}
-        rim[r]=tilt;
-        na.add(c).normalize().toArray(sums,r*3);
-      }
-    }
-  }
-  // An isolated tip on the rim needs the same distance field even when
-  // neither of its two sides is sharp. Reuse an unused shader channel.
-  for(let i=0;i<count;i+=3){
-    const j=i*3,mask=(weights[j]?1:0)|(weights[j+1]?2:0)|(weights[j+2]?4:0);
-    for(let k=0;k<3;k++){
-      if(mask && mask!==(1<<k))continue;
-      const r=cornerRoot(i+k),tilt=rim[r];
-      if(!tilt||tilt===-128)continue;
-      const u=(k+1)%3,v=(k+2)%3,col=mask?u:k;
-      a.fromArray(pos,j+3*k);
-      b.fromArray(pos,j+3*u).sub(a);
-      c.fromArray(pos,j+3*v).sub(a);
-      na.fromArray(sums,3*r);
-      nb.fromArray(norm,j);
-      na.addScaledVector(nb,-na.dot(nb)).normalize();
-      const du=b.dot(na),dv=c.dot(na);
-      if(du<-.00001||dv<-.00001||Math.max(du,dv)<.00001)continue;
-      // A tip is not an infinite line. Fade along its tangent too, so
-      // a triangle grazing a circular cutout cannot shade a whole wall.
-      nb.crossVectors(nb,na);
-      runout[j+3*u+col]=Math.abs(b.dot(nb));
-      runout[j+3*v+col]=Math.abs(c.dot(nb));
-      dist[j+3*u+col]=Math.max(0,du);
-      dist[j+3*v+col]=Math.max(0,dv);
-      weights[j+col]=weights[j+3+col]=weights[j+6+col]=tilt;
-    }
-  }
-  sums.fill(0);
+  const sums=new Float32Array(pos.length);
   // Corner-angle weighting keeps long, skinny STL triangles from biasing
   // highlights. Area / boundary length distinguishes lettering from panels.
   const areas=new Float64Array(count/3),perimeters=new Float64Array(count/3);
@@ -1263,33 +1195,136 @@ function prepareBevel(g){
   for(let i=0;i<count;i+=3)recess.fill(contact[root(i/3)],i,i+3);
   g.setAttribute("recess",new T.BufferAttribute(recess,1));
   creaseLines.set(g,new Uint32Array(creases));
-  g.setAttribute("edgeRun",new T.BufferAttribute(runout,3));
-  g.setAttribute("edgeMM",new T.BufferAttribute(dist,3));
-  g.setAttribute("edgeTilt",new T.BufferAttribute(weights,3,true));
+  indexRims(g,pairs,root,ids);
+}
+// Each smooth surface owns an index of finite boundary segments. The two
+// normals come from the *other* side of the crease, smoothed at its ends.
+// A fragment anywhere on the patch can therefore find the same rim, even
+// on a cap triangulated as a fan of long, thin triangles.
+const bevelFields=new WeakMap(),bevelMaterials=new WeakMap();
+function indexRims(g,pairs,root,ids){
+  const pos=g.attributes.position.array,norm=g.attributes.normal.array;
+  const groups=new Map(),starts=new Float32Array(pos.length/3);
+  function side(face,other){
+    const base=face-face%3,k=face%3,u=base+(k+1)%3,v=base+(k+2)%3;
+    const j=other-other%3,l=other%3,s=j+(l+1)%3,t=j+(l+2)%3;
+    const patch=root(base/3);
+    if(!groups.has(patch))groups.set(patch,[]);
+    groups.get(patch).push(ids[u]===ids[s]?[u,v,s,t]:[u,v,t,s]);
+  }
+  for(let i=0;i<pairs.length;i+=2){
+    side(pairs[i],pairs[i+1]);side(pairs[i+1],pairs[i]);
+  }
+  // Preorder boxes with a forward jump over each subtree. Four texels per
+  // leaf, two per internal node. Texel zero is the empty patch sentinel.
+  const texels=1+6*pairs.length-2*groups.size;
+  const width=Math.min(1024,renderer.capabilities.maxTextureSize);
+  const height=Math.ceil(texels/width);
+  g.setAttribute("rimStart",new T.BufferAttribute(starts,1));
+  if(!pairs.length||height>renderer.capabilities.maxTextureSize||texels>=16777216||
+     (!renderer.capabilities.isWebGL2&&!renderer.extensions.has("OES_texture_float")))return;
+  const data=new Float32Array(width*height*4);
+  let cursor=1;
+  function put(src,i){
+    const offset=4*cursor++;
+    data[offset]=src[3*i];data[offset+1]=src[3*i+1];data[offset+2]=src[3*i+2];
+  }
+  function build(list){
+    const start=cursor;
+    if(list.length===1){
+      const [a,b,c,d]=list[0];
+      put(pos,a);put(pos,b);put(norm,c);put(norm,d);
+    }else{
+      const low=4*start,high=low+4;
+      cursor+=2;
+      for(let k=0;k<3;k++){
+        let lo=Infinity,hi=-Infinity;
+        for(const [a,b] of list){
+          lo=Math.min(lo,pos[a*3+k],pos[b*3+k]);
+          hi=Math.max(hi,pos[a*3+k],pos[b*3+k]);
+        }
+        data[low+k]=lo;data[high+k]=hi;
+      }
+      let axis=0;
+      for(let k=1;k<3;k++)if(data[high+k]-data[low+k]>data[high+axis]-data[low+axis])axis=k;
+      const center=e=>pos[e[0]*3+axis]+pos[e[1]*3+axis];
+      list.sort((a,b)=>center(a)-center(b));
+      const mid=list.length>>1;
+      build(list.slice(0,mid));build(list.slice(mid));
+    }
+    data[4*start+3]=cursor;
+    return start;
+  }
+  for(const [patch,list] of groups)starts[patch*3]=build(list);
+  for(let i=0;i<starts.length;i+=3)starts.fill(starts[root(i/3)*3],i,i+3);
+  const map=new T.DataTexture(data,width,height,T.RGBAFormat,T.FloatType);
+  map.needsUpdate=true;
+  bevelFields.set(g,map);
+  g.addEventListener("dispose",()=>{map.dispose();bevelFields.delete(g);});
 }
 const bevelWidth={value:.12};
 function bevelShader(shader){
-  shader.uniforms.bevelWidth=bevelWidth;
-  shader.vertexShader="attribute vec3 edgeMM,edgeTilt,edgeRun; varying vec3 facetMM,facetTilt,facetRun;\n"+shader.vertexShader.replace("#include <begin_vertex>",
-    "#include <begin_vertex>\nfacetMM=edgeMM;facetTilt=edgeTilt;facetRun=edgeRun;");
-  shader.fragmentShader="uniform float bevelWidth; varying vec3 facetMM,facetTilt,facetRun;\n"+shader.fragmentShader.replace("#include <normal_fragment_maps>",`
+  const map=bevelMaterials.get(this);
+  Object.assign(shader.uniforms,{bevelWidth,rimTree:{value:map},
+    rimDims:{value:new T.Vector2(map.image.width,map.image.height)}});
+  shader.vertexShader="attribute float rimStart; varying vec4 rimCoord; varying vec3 rimSurface;\n"+
+    shader.vertexShader.replace("#include <begin_vertex>",
+      "#include <begin_vertex>\nrimCoord=vec4(boneRest,rimStart);rimSurface=normal;");
+  if(!shader.vertexShader.includes("attribute vec3 boneRest;"))
+    shader.vertexShader="attribute vec3 boneRest;\n"+shader.vertexShader;
+  shader.fragmentShader=`
+    uniform float bevelWidth;
+    uniform highp sampler2D rimTree;
+    uniform vec2 rimDims;
+    varying vec4 rimCoord;
+    varying vec3 rimSurface;
+    vec4 readRim(float i){
+      return texture2D(rimTree,(vec2(mod(i,rimDims.x),floor(i/rimDims.x))+.5)/rimDims);
+    }
+    vec3 rimSlope(vec3 p,vec3 n,float radius){
+      float i=floor(rimCoord.w+.5);
+      if(i<.5||bevelWidth<=0.)return vec3(0.);
+      float endRim=readRim(i).w;
+      vec3 sum=vec3(0.);
+      float total=0.,peak=0.;
+      for(int stepIndex=0;stepIndex<256;stepIndex++){
+        if(i>=endRim)break;
+        vec4 a=readRim(i);
+        vec3 b=readRim(i+1.).xyz;
+        if(a.w>i+4.){
+          vec3 outside=max(max(a.xyz-p,p-b),vec3(0.));
+          i=dot(outside,outside)>radius*radius?a.w:i+2.;
+          continue;
+        }
+        vec3 edge=b-a.xyz;
+        float t=clamp(dot(p-a.xyz,edge)/max(dot(edge,edge),1.e-16),0.,1.);
+        float d=distance(p,a.xyz+t*edge);
+        if(d<radius){
+          vec3 other=normalize(mix(readRim(i+2.).xyz,readRim(i+3.).xyz,t));
+          float cosine=clamp(dot(n,other),-1.,1.);
+          vec3 tangent=other-cosine*n;
+          float strength=1.-smoothstep(0.,radius,d);
+          // Share the same bisector across a crease. Normalize overlapping
+          // segments so denser tessellation cannot increase the highlight.
+          float weight=strength*strength;
+          sum+=weight*tangent/max(1.+cosine,length(tangent)+.000001);
+          total+=weight;peak=max(peak,strength);
+        }
+        i=a.w;
+      }
+      return sum*(peak/max(total,.000001));
+    }
+  `+shader.fragmentShader.replace("#include <normal_fragment_maps>",`
     #include <normal_fragment_maps>
-    vec3 screenX=dFdx(-vViewPosition),screenY=dFdy(-vViewPosition);
-    vec3 gradX=cross(screenY,normal),gradY=cross(normal,screenX);
-    vec3 dxEdge=dFdx(facetMM),dyEdge=dFdy(facetMM);
-    vec3 pixels=max(abs(dxEdge)+abs(dyEdge),vec3(.00001));
-    // Continuous pixel coverage, including widths smaller than one pixel.
-    vec3 reach=sqrt(vec3(bevelWidth*bevelWidth)+.64*pixels*pixels);
-    vec3 bend=facetTilt*(vec3(bevelWidth)/reach);
-    bend*=1.-smoothstep(vec3(0.),reach,facetMM);
-    bend*=1.-smoothstep(reach,2.*reach,facetRun);
-    float determinantEdge=dot(screenX,gradX);
-    vec3 edgeSlope=(dot(dxEdge,bend)*gradX+dot(dyEdge,bend)*gradY)/max(abs(determinantEdge),.0000001);
-    normal=normalize(normal-edgeSlope);
+    vec3 edgeDX=dFdx(rimCoord.xyz),edgeDY=dFdy(rimCoord.xyz);
+    float pixelMM=min(.35,min(length(edgeDX),length(edgeDY)));
+    float radiusMM=max(.00001,length(vec2(bevelWidth,.75*pixelMM)));
+    vec3 tilt=rimSlope(rimCoord.xyz,normalize(rimSurface),radiusMM);
+    normal=normalize(normal+faceDirection*mat3(viewMatrix)*tilt*(bevelWidth/radiusMM));
   `);
 }
-function bevelBone(shader){boneSurface(shader);bevelShader(shader);}
-function bevelPlain(shader){softenShadow(shader);bevelShader(shader);}
+function bevelBone(shader){boneSurface(shader);bevelShader.call(this,shader);}
+function bevelPlain(shader){softenShadow(shader);bevelShader.call(this,shader);}
 function style() {
   if (!mesh) return;
   const basic=renderTier<2;
@@ -1304,19 +1339,19 @@ function style() {
   m.vertexColors = mesh.userData.diff || $("over").checked;
   m.color.set(m.vertexColors ? "white" : $("color").value);
   const bone=renderTier>=3&&$("finish").selectedIndex>=3&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked;
-  if(bone&&!mesh.geometry.attributes.boneRest){
-    const pos=mesh.geometry.attributes.position;
-    // Above the motion limit the position buffer is already immutable.
-    mesh.geometry.setAttribute("boneRest",pos.count>motionLimit?pos:pos.clone());
-  }
   bevelWidth.value=+$("bevel").value;
   $("bevelValue").textContent=bevelWidth.value.toFixed(2)+" mm";
+  if(renderTier>=3&&!mesh.userData.draft&&!mesh.userData.diff&&!mesh.geometry.attributes.rimStart)prepareBevel(mesh.geometry);
   // Zero is a uniform value, not a change of shader program.
-  const bevel=renderTier>=3&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked&&!measuring&&!$("axis").selectedIndex&&!mesh.userData.draft;
+  const bevel=bevelFields.has(mesh.geometry)&&renderTier>=3&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked&&!measuring&&!$("axis").selectedIndex&&!mesh.userData.draft;
+  if(bevel)bevelMaterials.set(m,bevelFields.get(mesh.geometry));
+  if((bevel||bone)&&!mesh.geometry.attributes.boneRest){
+    const pos=mesh.geometry.attributes.position;
+    mesh.geometry.setAttribute("boneRest",pos.count>motionLimit?pos:pos.clone());
+  }
   studioAngle();
   const polished=bone&&$("finish").selectedIndex>=4&&!mesh.userData.draft;
   strokeStrength.value=$("finish").selectedIndex===5 ? +$("carving").value/100 : 0;
-  if(renderTier>=3&&!mesh.userData.draft&&!mesh.userData.diff&&!mesh.geometry.attributes.edgeMM)prepareBevel(mesh.geometry);
   stainAmount.value=+$("patina").value/100;
   m.envMap=renderTier<3||m.vertexColors||$("wire").checked||$("ghost").checked?null:studioLighting();
   m.envMapIntensity=polished ? .62 : .46;
