@@ -1,6 +1,35 @@
 "use strict";
 window.Locale=(()=>{
-const sv=Object.fromEntries(`Opening project|Öppnar projekt
+const sv=Object.fromEntries(`Search projects|Sök projekt
+Archived only|Endast arkiverade
+No matching projects.|Inga matchande projekt.
+Manage projects|Hantera projekt
+Display name|Visningsnamn
+Renaming here does not move the SCAD file.|Namnbytet flyttar eller ändrar inte SCAD-filen.
+Rename|Byt namn
+Duplicate saved project|Duplicera sparat projekt
+Archive|Arkivera
+Archived|Arkiverat
+Restore from archive|Återställ från arkiv
+Choose a valid project name.|Välj ett giltigt projektnamn.
+Copy saved source, variants, history and references? Local workspace changes are not copied.|Kopiera sparad källfil, varianter, historik och underlag? Lokala ändringar i arbetsytan kopieras inte.
+Saving project catalog…|Sparar projektlistan…
+Project catalog unavailable.|Projektlistan är inte tillgänglig.
+Project file is missing|Projektfilen saknas
+Saved project copied.|Sparat projekt kopierat.
+Project restored.|Projekt återställt.
+Project archived. Files are unchanged.|Projekt arkiverat. Filerna är oförändrade.
+Display name saved.|Visningsnamnet sparat.
+Saving workspace…|Sparar arbetsytan…
+Workspace saved|Arbetsytan sparad
+Workspace restored|Arbetsytan återställd
+Source or history changed. Previous recovery was kept at:|Källfilen eller historiken har ändrats. Tidigare återställning finns kvar på:
+Previous recovery backup|Tidigare återställningskopia
+Workspace not saved|Arbetsytan kunde inte sparas
+The workspace could not be saved. Switch projects anyway?|Arbetsytan kunde inte sparas. Byta projekt ändå?
+Check response / retry|Kontrollera svar / försök igen
+No saved response found. Review the request before sending again.|Inget sparat svar hittades. Granska begäran innan du skickar igen.
+Opening project|Öppnar projekt
 Saving current project…|Sparar aktuellt projekt…
 Saving your notes before switching projects.|Sparar dina anteckningar innan projektet byts.
 Finishing current preview…|Slutför aktuell förhandsvisning…

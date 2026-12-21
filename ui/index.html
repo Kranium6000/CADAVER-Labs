@@ -511,7 +511,16 @@ body.intake #settingsButton,body.final #settingsButton{margin-left:auto}
 #projectRail{border-right:1px solid #393939;padding-right:18px;min-width:0}
 #projectRail h2{margin-bottom:16px}
 #projectRail button{display:block;width:100%;text-align:left;overflow-wrap:anywhere;margin:4px 0;padding:10px}
-#projectList{max-height:52vh;overflow:auto}
+#projectList{max-height:46vh;overflow:auto}
+#projectSearch{width:100%;margin:12px 0 6px;padding:8px;box-sizing:border-box}
+.archive-toggle{display:flex;align-items:center;gap:6px;color:#b9b1a8;font-size:12px;margin:6px 0 10px}
+#manageProjects{font-size:12px;color:#c7bbb0;margin-top:8px}
+#projectManager{width:min(480px,calc(100vw - 28px));padding:23px;border:1px solid #554441;border-radius:12px;background:#1a1a1c;color:#fff4e6;box-sizing:border-box}
+#projectManager::backdrop{background:#0b0b0dc9}
+#projectManager label{display:block;margin:12px 0 4px}#projectManager select,#projectManager input{width:100%;box-sizing:border-box;padding:8px}
+#projectManager .manager-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+#managerStatus{min-height:1.4em;font-size:12px;color:#e5a487;overflow-wrap:anywhere}
+#sessionStatus{color:#afa69d;font-size:11px;white-space:nowrap}
 #projectList button{display:flex;align-items:center;gap:10px;padding:7px;background:transparent;border-color:transparent}
 #projectList span{flex:none;width:clamp(38px,4vw,56px);aspect-ratio:1;display:grid;place-items:center;background:#242325;border-radius:6px;color:#c0a99b;font-size:24px;overflow:hidden}
 #projectList img{width:100%;height:100%;object-fit:cover}
@@ -744,7 +753,10 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
 <div id="workflow" hidden>
 <section id="start">
 <nav id="projectRail"><h2>Projects</h2><button id="emptyBrief">＋ New project</button>
-<button id="openExisting">Open SCAD</button><div id="projectList" data-verbatim></div>
+<button id="openExisting">Open SCAD</button>
+<input id="projectSearch" type="search" placeholder="Search projects" aria-label="Search projects" autocomplete="off">
+<label class="archive-toggle"><input type="checkbox" id="showArchived"> Archived only</label>
+<div id="projectList" data-verbatim></div><button id="manageProjects">Manage projects</button>
 <p id="noProjects">Your projects will appear here.</p></nav>
 <div id="briefForm">
 <span class="kicker" id="briefProject"></span>
@@ -807,6 +819,7 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
       <div id="stateHeader"><strong id="stateLabel"></strong><time id="stateTime"></time></div>
       <div id="connection" role="status" aria-atomic="true"></div>
       <button id="viewReply" hidden>View version</button>
+      <button id="retryRequest" hidden>Check response / retry</button>
     </div>
     <div class="labTop"><button id="demoRun">Try offline</button><button id="submitTurn">Send to Codex ↗</button></div>
     <p id="guide"></p>
@@ -912,7 +925,7 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
   <footer>
     <span id="msg" class="grow">Starting…</span
     ><button hidden id="slicer">Open in slicer</button
-    ><span id="dims"></span>
+    ><span id="sessionStatus" role="status"></span><span id="dims"></span>
   </footer>
   <script src="three.js"></script>
   <style>
@@ -940,6 +953,15 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
 #videoReview :disabled{opacity:.52;cursor:default}
 </style>
 <div id="modelWait" hidden><span id="modelClock" aria-hidden="true"></span><strong id="modelPhase" role="status"></strong><progress aria-labelledby="modelPhase"></progress><small id="modelHint"></small><button id="cancelModel" hidden>Cancel request</button></div>
+<dialog id="projectManager" aria-labelledby="managerTitle">
+  <h2 id="managerTitle">Manage projects</h2>
+  <label for="managerProject">Project</label><select id="managerProject" data-verbatim></select>
+  <label for="managerName">Display name</label><input id="managerName" maxlength="80" autocomplete="off">
+  <small>Renaming here does not move the SCAD file.</small>
+  <div class="manager-actions"><button id="managerRename">Rename</button><button id="managerCopy">Duplicate saved project</button><button id="managerArchive">Archive</button></div>
+  <p id="managerStatus" role="status" aria-live="polite"></p>
+  <button id="managerClose">Done</button>
+</dialog>
 <dialog id="projectLoading" aria-labelledby="projectLoadTitle" aria-describedby="projectLoadPhase projectLoadHint">
   <span id="projectLoadClock" aria-hidden="true"></span>
   <span class="kicker">CADAVER LABS</span>

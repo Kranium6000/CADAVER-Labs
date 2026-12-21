@@ -168,6 +168,39 @@ fn recent_projects(current: Option<&PathBuf>) -> Vec<PathBuf> {
     }
     list
 }
+fn catalog_path() -> PathBuf { effects_path().with_file_name("labs-catalog.json") }
+fn catalog() -> Result<Value> {
+    let p=catalog_path();
+    if !p.exists(){return Ok(json!({}));}
+    let value:Value=serde_json::from_slice(&fs::read(p)?)?;
+    if !value.is_object(){return Err("Invalid project catalog".into());}
+    Ok(value)
+}
+fn write_catalog(value:&Value)->Result<()> {
+    let p=catalog_path();
+    fs::create_dir_all(p.parent().unwrap())?;
+    let tmp=p.with_extension(format!("{}.tmp",nonce()));
+    fs::write(&tmp,serde_json::to_vec(value)?)?;
+    fs::rename(&tmp,&p).or_else(|e|{let _=fs::remove_file(&tmp);Err(e)})?;
+    Ok(())
+}
+fn catalog_name(p:&PathBuf,meta:&Value)->String {
+    meta["name"].as_str().filter(|s|!s.is_empty()).map(str::to_owned)
+        .unwrap_or_else(||p.file_stem().unwrap_or_default().to_string_lossy().into_owned())
+}
+fn valid_alias(name:&str)->bool {
+    !name.is_empty() && name.chars().count()<=80 && !name.ends_with('.') && !name.ends_with(' ') &&
+        !name.chars().any(|c|c.is_control() || r#"<>:"/\|?*"#.contains(c)) &&
+        !matches!(name.split('.').next().unwrap_or("").to_ascii_uppercase().as_str(),
+          "CON"|"PRN"|"AUX"|"NUL"|"COM1"|"COM2"|"COM3"|"COM4"|"COM5"|"COM6"|"COM7"|"COM8"|"COM9"|"LPT1"|"LPT2"|"LPT3"|"LPT4"|"LPT5"|"LPT6"|"LPT7"|"LPT8"|"LPT9")
+}
+fn source_revision(path:&std::path::Path)->Result<String>{
+    let m=fs::metadata(path)?;
+    Ok(format!("{:?}-{}",m.modified()?,m.len()))
+}
+fn catalog_entry(p:&PathBuf)->Value {
+    catalog().ok().and_then(|v|v.get(p.to_string_lossy().as_ref()).cloned()).unwrap_or_default()
+}
 fn project_card(p:&PathBuf) -> Value {
     let dir=lab::project_dir(p).ok();
     let mut files=vec![p.clone(),p.with_extension("cadaver.json")];
@@ -188,22 +221,101 @@ fn project_card(p:&PathBuf) -> Value {
     }
     let edited=files.iter().filter_map(|f|fs::metadata(f).ok()?.modified().ok()).max()
         .and_then(|t|t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d|d.as_millis() as u64);
-    json!({"id":p,"name":p.file_stem().unwrap_or_default().to_string_lossy(),"image":image,"edited":edited})
+    let meta=catalog_entry(p);
+    json!({"id":p,"name":catalog_name(p,&meta),"image":image,"edited":edited,"archived":meta["archived"]==true,"available":p.is_file()})
 }
 fn project_list(current: Option<&PathBuf>) -> Value {
     Value::Array(recent_projects(current).iter().map(project_card).collect())
+}
+fn duplicate_project(src:&PathBuf,dest:&PathBuf)->Result<()> {
+    use std::io::Write;
+    if !src.is_file() || dest.extension().and_then(|e|e.to_str()).is_none_or(|e|!e.eq_ignore_ascii_case("scad")) ||
+       src.parent().ok_or("Invalid source")?.canonicalize()?!=dest.parent().ok_or("Invalid destination")?.canonicalize()? {
+        return Err("Choose a new SCAD filename in the same folder".into());
+    }
+    let side=dest.with_extension("cadaver.json");
+    if side.exists(){return Err("A variant file already exists at that location".into());}
+    let old_data=lab::project_dir(src)?;
+    let mut created=fs::OpenOptions::new().write(true).create_new(true).open(dest)?;
+    let mut new_data=None;
+    let mut created_side=false;
+    let result=(||->Result<()> {
+        created.write_all(&fs::read(src)?)?;
+        created.sync_all()?;
+        let dir=lab::project_dir(dest)?;
+        if dir.exists(){return Err("Project data already exists at that location".into());}
+        fs::create_dir_all(dir.parent().unwrap())?;
+        fs::create_dir(&dir)?;
+        new_data=Some(dir.clone());
+        let old_side=src.with_extension("cadaver.json");
+        if old_side.exists(){
+            let mut out=fs::OpenOptions::new().write(true).create_new(true).open(&side)?;
+            created_side=true;out.write_all(&fs::read(old_side)?)?;
+        }
+        if old_data.exists(){
+            for entry in fs::read_dir(old_data)?{
+                let entry=entry?;
+                if !entry.file_type()?.is_file(){continue;}
+                let p=entry.path();let target=dir.join(entry.file_name());
+                match p.extension().and_then(|e|e.to_str()){
+                    Some("json")=>{
+                        let mut row:Value=serde_json::from_slice(&fs::read(&p)?)?;
+                        if let Some(obj)=row.as_object_mut(){obj.remove("thread");}
+                        fs::write(target,serde_json::to_vec(&row)?)?;
+                    }
+                    Some("photo"|"wav"|"track"|"speech"|"review")=>{fs::copy(p,target)?;}
+                    _ if entry.file_name()=="workflow.state" || entry.file_name()=="preview.jpg.txt"=>{fs::copy(p,target)?;}
+                    _=>{},
+                }
+            }
+        }
+        Ok(())
+    })();
+    drop(created);
+    if result.is_err(){
+        if let Some(dir)=new_data{let _=fs::remove_dir_all(dir);}
+        if created_side{let _=fs::remove_file(side);}
+        let _=fs::remove_file(dest);
+    }
+    result
 }
 impl Project {
     fn side(&self) -> PathBuf {
         self.path.with_extension("cadaver.json")
     }
     fn revision(&self) -> Result<String> {
-        let m = fs::metadata(&self.path)?;
-        Ok(format!("{:?}-{}", m.modified()?, m.len()))
+        source_revision(&self.path)
     }
     fn api(&mut self, route: &str, v: Value) -> Result<Vec<u8>> {
         let swedish=v["uiLanguage"]=="sv";
         match route {
+            "project-manage" => {
+                let wanted=PathBuf::from(v["id"].as_str().ok_or("Missing project")?);
+                let path=recent_projects(None).into_iter().find(|p|*p==wanted).ok_or("Unknown project")?;
+                match v["action"].as_str().unwrap_or("") {
+                    "rename" | "archive" => {
+                        let key=path.to_str().ok_or("Invalid project path")?;
+                        let mut data=catalog()?;
+                        if !data[key].is_object(){data[key]=json!({});}
+                        if v["action"]=="rename" {
+                            let label=v["name"].as_str().unwrap_or("").trim();
+                            if !valid_alias(label){return Err("Invalid project name".into());}
+                            data[key]["name"]=json!(label);
+                        }else{
+                            data[key]["archived"]=json!(v["archived"].as_bool().ok_or("Invalid archive state")?);
+                        }
+                        write_catalog(&data)?;
+                    }
+                    "duplicate" => {
+                        let suggested=path.with_file_name(format!("{} copy.scad",path.file_stem().unwrap_or_default().to_string_lossy()));
+                        let dest=pick(&self.window,"new",&suggested.to_string_lossy(),swedish)?;
+                        duplicate_project(&path,&dest)?;
+                        recent_projects(Some(&dest));
+                    }
+                    _=>return Err("Unknown project action".into()),
+                }
+                Ok(serde_json::to_vec(&json!({"projects":project_list(None)}))?)
+            }
             "thumbnail" => {
                 if self.path.as_os_str().is_empty() || v["id"].as_str()!=self.path.to_str(){
                     return Err("Project changed".into());
@@ -286,8 +398,11 @@ impl Project {
                 capture::close();
                 self.path = p;
                 self.last = None;
+                let (recovery,recovery_conflict)=lab::recover_session(&self.path);
+                let resume=self.resume.take().or(recovery);
+                let name=catalog_name(&self.path,&catalog_entry(&self.path));
                 Ok(serde_json::to_vec(
-                    &json!({"locale":fs::read_to_string(effects_path().with_file_name("language.txt")).unwrap_or_default(),"welcome":false,"id":self.path,"projects":project_list(Some(&self.path)),"effects":effects,"name":self.path.file_stem().unwrap().to_string_lossy(),"code":code,"resume":self.resume.take(),"revision":self.revision()?,"variants":presets}),
+                    &json!({"locale":fs::read_to_string(effects_path().with_file_name("language.txt")).unwrap_or_default(),"welcome":false,"id":self.path,"projects":project_list(Some(&self.path)),"effects":effects,"name":name,"code":code,"resume":resume,"recoveryConflict":recovery_conflict,"revision":self.revision()?,"variants":presets}),
                 )?)
             }
             "first-source" => {
@@ -706,6 +821,29 @@ fn main() -> Result<()> {
         );
     }
     Ok(())
+}
+#[test]
+fn duplicate_saved_project_is_independent(){
+    let dir=std::env::temp_dir().join(format!("cadaver-copy-{}",nonce()));
+    fs::create_dir(&dir).unwrap();
+    let src=dir.join("holder.scad");let dest=dir.join("holder copy.scad");
+    fs::write(&src,"cube(10);").unwrap();
+    fs::write(src.with_extension("cadaver.json"),"{}").unwrap();
+    let source_data=lab::project_dir(&src).unwrap();fs::create_dir_all(&source_data).unwrap();
+    fs::write(source_data.join("000001.json"),r#"{"index":1,"thread":"original","code":"cube(20);"}"#).unwrap();
+    fs::write(source_data.join("workflow.state"),"{}").unwrap();
+    fs::write(source_data.join("session.state"),"{}").unwrap();
+    duplicate_project(&src,&dest).unwrap();
+    let target_data=lab::project_dir(&dest).unwrap();
+    assert_eq!(fs::read_to_string(&dest).unwrap(),"cube(10);");
+    assert_eq!(fs::read_to_string(dest.with_extension("cadaver.json")).unwrap(),"{}");
+    let row:Value=serde_json::from_slice(&fs::read(target_data.join("000001.json")).unwrap()).unwrap();
+    assert_eq!(row["code"],"cube(20);");assert!(row.get("thread").is_none());
+    assert!(target_data.join("workflow.state").is_file());assert!(!target_data.join("session.state").exists());
+    assert!(duplicate_project(&src,&dest).is_err());
+    assert_eq!(fs::read_to_string(&dest).unwrap(),"cube(10);");
+    assert!(valid_alias("Test piece"));assert!(!valid_alias("CON"));assert!(!valid_alias("../unsafe"));
+    fs::remove_dir_all(source_data).unwrap();fs::remove_dir_all(target_data).unwrap();fs::remove_dir_all(dir).unwrap();
 }
 #[test]
 fn mesh_checks() {

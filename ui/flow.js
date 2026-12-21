@@ -414,8 +414,13 @@ new MutationObserver(()=>{$("printStats").textContent=$("analysis").textContent;
 function renderProjects(){
  const list=$("projectList"),scroll=list.scrollTop;
  list.replaceChildren();
- const items=[...(project?.projects||[])].sort((a,b)=>(b.edited||0)-(a.edited||0));
+ const all=[...(project?.projects||[])];
+ const query=$("projectSearch").value.trim().toLocaleLowerCase();
+ const items=all.filter(p=>!!p.archived===$("showArchived").checked &&
+   (!query||(p.name+" "+p.id).toLocaleLowerCase().includes(query))).sort((a,b)=>(b.edited||0)-(a.edited||0));
+ $("manageProjects").disabled=!all.length;
  $("noProjects").hidden=!!items.length;
+ $("noProjects").textContent=all.length?"No matching projects.":"Your projects will appear here.";
  const format=new Intl.DateTimeFormat(Locale.language==="sv"?"sv-SE":"en-GB",{dateStyle:"medium",timeStyle:"short"});
  for(const item of items){
    const b=add(list,"button");b.title=item.id;
@@ -433,10 +438,59 @@ function renderProjects(){
      time.title=(Locale.language==="sv"?"Senast ändrad":"Last edited")+" · "+time.textContent;
    }
    b.onclick=()=>fileAction(()=>load("recent",{id:item.id}));
+   if(item.available===false){b.title=Locale.translate("Project file is missing");b.disabled=true;}
+   b.oncontextmenu=e=>{e.preventDefault();openManager(item.id);};
  }
  list.scrollTop=scroll;
 }
 new MutationObserver(renderProjects).observe(document.documentElement,{attributes:true,attributeFilter:["lang"]});
+$("projectSearch").oninput=renderProjects;
+$("showArchived").onchange=renderProjects;
+function managerItem(){return project?.projects?.find(p=>p.id===$("managerProject").value);}
+function managerSelection(){
+ const item=managerItem();
+ $("managerName").value=item?.name||"";
+ $("managerRename").disabled=!item;
+ $("managerCopy").disabled=!item||item.available===false;
+ $("managerArchive").disabled=!item;
+ $("managerArchive").textContent=item?.archived?"Restore from archive":"Archive";
+}
+function openManager(id){
+ if(!project?.projects?.length||busy||pendingTurn||reviewing)return;
+ const list=$("managerProject");list.replaceChildren();
+ for(const item of project.projects)option(list,item.name+(item.archived?" · "+Locale.translate("Archived"):""),item.id);
+ list.value=id&&project.projects.some(p=>p.id===id)?id:project.projects[0].id;
+ managerSelection();$("managerStatus").textContent="";$("projectManager").showModal();
+}
+$("manageProjects").onclick=()=>openManager(project.id);
+$("managerProject").onchange=()=>{managerSelection();$("managerStatus").textContent="";};
+$("managerClose").onclick=()=>$("projectManager").close();
+let managing=false;
+$("projectManager").oncancel=e=>{if(managing)e.preventDefault();};
+async function manage(action){
+ const item=managerItem();if(!item||managing)return;
+ const name=$("managerName").value.trim();
+ if(action==="rename"&&(!name||name!==projectTitle(name,false)))return $("managerStatus").textContent="Choose a valid project name.";
+ if(action==="duplicate"&&!confirm(Locale.translate("Copy saved source, variants, history and references? Local workspace changes are not copied.")))return;
+ managing=true;
+ const controls=["managerProject","managerName","managerRename","managerCopy","managerArchive","managerClose"];
+ controls.forEach(id=>$(id).disabled=true);$("managerStatus").textContent="Saving project catalog…";
+ try{
+   await persistFlow();
+   const r=await api("project-manage",{id:item.id,action,name,archived:!item.archived});
+   if(!Array.isArray(r.projects))throw Error(Locale.translate("Project catalog unavailable."));
+   project.projects=r.projects;
+   if(action==="rename"&&item.id===project.id){project.name=name;$("projectName").textContent=name;$("refTitle").textContent="References · "+name;briefState();}
+   const list=$("managerProject");list.replaceChildren();
+   for(const p of project.projects)option(list,p.name+(p.archived?" · "+Locale.translate("Archived"):""),p.id);
+   list.value=item.id;renderProjects();
+   $("managerStatus").textContent=action==="duplicate"?"Saved project copied.":action==="archive"?(item.archived?"Project restored.":"Project archived. Files are unchanged."):"Display name saved.";
+ }catch(e){$("managerStatus").textContent=e.message;}
+ finally{managing=false;controls.forEach(id=>$(id).disabled=false);managerSelection();}
+}
+$("managerRename").onclick=()=>manage("rename");
+$("managerCopy").onclick=()=>manage("duplicate");
+$("managerArchive").onclick=()=>manage("archive");
 async function openFlow(route){
  welcome=!!project.welcome;
  flow=welcome?{}:await api("lab-flow");

@@ -272,6 +272,50 @@ fn history(dir:&std::path::Path)->Result<Vec<Value>>{
     rows.sort_by_key(|r|r["index"].as_u64());
     Ok(rows)
 }
+fn saved_history_count(dir:&std::path::Path)->Option<u64>{
+    let mut count=0;
+    for entry in fs::read_dir(dir).ok()?{
+        if entry.ok()?.path().extension().and_then(|e|e.to_str())==Some("json"){count+=1;}
+    }
+    Some(count)
+}
+fn matching_session(path:&std::path::Path,dir:&std::path::Path,v:&Value)->bool{
+    path.to_str().is_some_and(|p|v["id"].as_str()==Some(p)) &&
+        super::source_revision(path).ok().is_some_and(|r|v["revision"].as_str()==Some(r.as_str())) &&
+        saved_history_count(dir).is_some_and(|n|v["historyCount"].as_u64()==Some(n)) &&
+        v["state"]["code"].is_string() && v["state"]["editor"].is_string() && v["state"]["lab"].is_object()
+}
+#[test]
+fn recovery_is_bound_to_source_and_version_count(){
+    let dir=std::env::temp_dir().join(format!("cadaver-recovery-{}",nonce()));fs::create_dir(&dir).unwrap();
+    let path=dir.join("holder.scad");fs::write(&path,"cube(10);").unwrap();
+    let mut record=json!({"id":path,"revision":super::source_revision(&path).unwrap(),"historyCount":0,
+        "state":{"code":"cube(10);","editor":"cube(11);","lab":{}}});
+    assert!(matching_session(&path,&dir,&record));
+    fs::write(dir.join("000001.json"),"{}").unwrap();
+    assert!(!matching_session(&path,&dir,&record));
+    record["historyCount"]=json!(1);assert!(matching_session(&path,&dir,&record));
+    fs::write(&path,"cube(1000);").unwrap();assert!(!matching_session(&path,&dir,&record));
+    fs::remove_dir_all(dir).unwrap();
+}
+pub(super) fn recover_session(path:&std::path::Path)->(Option<Value>,Option<String>){
+    let Ok(dir)=project_dir(path) else{return (None,None);};
+    let file=dir.join("session.state");
+    if !file.exists(){return (None,None);}
+    if let Ok(bytes)=fs::read(&file){
+        if bytes.len()<=512000{
+            if let Ok(v)=serde_json::from_slice::<Value>(&bytes){
+                if matching_session(path,&dir,&v){
+                    let mut state=v["state"].clone();state["recovered"]=json!(true);return (Some(state),None);
+                }
+            }
+        }
+    }
+    // Never silently replace a recovery from a different source/revision.
+    let backup=dir.join(format!("recovery-{}.state",nonce()));
+    let kept=fs::rename(&file,&backup).map(|_|backup).unwrap_or(file);
+    (None,Some(kept.to_string_lossy().into_owned()))
+}
 pub fn direct_clip(path:PathBuf,body:&[u8])->Result<Vec<u8>>{
     if body.len()>40_000_000{return Err("Clip too large".into());}
     capture::clip(&folder(&path)?,body)?;
@@ -305,6 +349,16 @@ fn run_impl(path:PathBuf,route:&str,v:Value,job:Option<&Job>)->Result<Vec<u8>>{
         return Ok(serde_json::to_vec(&json!({"connected":connected}))?);
     }
     let dir=folder(&path)?;
+    if route=="lab-session" {
+        if !matching_session(&path,&dir,&v){return Err("Project changed; recovery was not saved".into());}
+        let bytes=serde_json::to_vec(&v)?;
+        if bytes.len()>512000{return Err("Recovery data too large".into());}
+        let dst=dir.join("session.state");
+        let tmp=dir.join(nonce());
+        fs::write(&tmp,bytes)?;
+        fs::rename(&tmp,&dst).or_else(|e|{let _=fs::remove_file(&tmp);Err(e)})?;
+        return Ok(b"{}".to_vec());
+    }
     if route=="lab-flow" {
         let path=dir.join("workflow.state");
         if let Some(data)=v.get("data"){

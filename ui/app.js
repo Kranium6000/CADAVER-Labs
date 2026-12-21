@@ -36,7 +36,7 @@ window.addEventListener("pageshow", (e) => {
   if (e.persisted) watchWindow();
 });
 async function api(route, body = {}, transfer) {
-  if(["open","new","export","slicer","lab-send","lab-analyze","lab-brief"].includes(route))body={...body,uiLanguage:Locale.language};
+  if(["open","new","export","slicer","lab-send","lab-analyze","lab-brief","project-manage"].includes(route))body={...body,uiLanguage:Locale.language};
   const r = await fetch("/" + route, {
     method: "POST",
     headers,
@@ -2977,6 +2977,29 @@ function showProjectLoad(phase){
   clearInterval(projectLoad.timer);tick();projectLoad.timer=setInterval(tick,1000);
 }
 $("projectLoading").oncancel=e=>e.preventDefault();
+let sessionSignature="",sessionWrite=null;
+function sessionState(){
+ return {lab:{originalSource,selectedRev,draft:$("promptText").value,anchor,extraPoints,photos:[...attached]},
+   code:project.code,editor:$("code").value,params:snapshot(),baseline,variant:$("variant").value,
+   parts:parts.filter(p=>p.checked).map(p=>p.value),stage:stageIndex,
+   camera:{yaw,pitch,zoom,ortho,size,target:target.toArray()}};
+}
+async function saveSessionNow(allowOpening=false){
+ if(!project||welcome||!project.id||!revision||pendingTurn||reviewing||busy||updating||(!allowOpening&&projectLoad))return true;
+ if(project.recoveryConflict?.endsWith("session.state")){ $("sessionStatus").textContent="Workspace not saved";return false;}
+ if(sessionWrite){if(!allowOpening)return true;await sessionWrite;}
+ const owner=project;
+ const payload={id:owner.id,revision,historyCount:labRows.length,state:sessionState()};
+ const sig=JSON.stringify(payload);
+ if(sig===sessionSignature)return true;
+ $("sessionStatus").textContent="Saving workspace…";
+ sessionWrite=api("lab-session",payload).then(()=>{
+   if(owner===project){sessionSignature=sig;$("sessionStatus").textContent="Workspace saved";}
+   return true;
+ }).catch(e=>{if(owner===project)$("sessionStatus").textContent=Locale.translate("Workspace not saved")+" · "+e.message;return false;});
+ try{return await sessionWrite;}finally{sessionWrite=null;}
+}
+setInterval(()=>saveSessionNow(),1500);
 async function load(route,options={}){
   if(projectLoad)return;
   const first=!project;
@@ -2992,6 +3015,7 @@ async function load(route,options={}){
         projectLoadPhase("previous");
         await waitForPreviewIdle();
       }
+      if(!await saveSessionNow(true)&&!confirm(Locale.translate("The workspace could not be saved. Switch projects anyway?")))return;
       projectLoadPhase(route==="open"||route==="new"?"picker":"read");
       await projectPaint();
     }else{
@@ -2999,6 +3023,7 @@ async function load(route,options={}){
     }
     project = await api(route,options);
     opening.doc=project;
+    sessionSignature="";$("sessionStatus").textContent="";
     if(first){
       Locale.init(project.locale,mode=>api("locale",{mode}));
       await connectAtLaunch();
@@ -3031,6 +3056,14 @@ async function load(route,options={}){
       preview();
       await waitForPreviewIdle();
     }
+    if(state?.recovered){
+      if(Number.isInteger(state.stage)&&state.stage>=0&&state.stage<=3)setStage(state.stage);
+      $("sessionStatus").textContent="Workspace restored";
+    }
+    if(project.recoveryConflict){
+      msg(Locale.translate("Source or history changed. Previous recovery was kept at:")+" "+project.recoveryConflict);
+      $("sessionStatus").title=Locale.translate("Previous recovery backup")+" · "+project.recoveryConflict;
+    }else $("sessionStatus").title="";
   }finally{
     clearInterval(opening.timer);
     if($("projectLoading").open)$("projectLoading").close();
@@ -3546,7 +3579,7 @@ function renderAttempts(){
  }
 }
 function restoreRequests(){
- $("requestState").hidden=true;$("viewReply").hidden=true;
+ $("requestState").hidden=true;$("viewReply").hidden=true;$("retryRequest").hidden=true;
  const item=flow.lastRequest;
  if(item){
    if(item.state==="pending"){
@@ -3581,6 +3614,7 @@ function sendStatus(state,message,time=Date.now()){
  $("stateLabel").textContent=stateNames[state];
  $("stateTime").textContent=new Date(time).toLocaleTimeString([],{hour:"2-digit",minute:"2-digit"});
  $("viewReply").hidden=true;
+ $("retryRequest").hidden=!["error","cancelled","unknown","unchanged","preview"].includes(state);
  const box=$("connection");
  box.dataset.state=state;
  box.textContent=message;
@@ -3590,6 +3624,29 @@ function sendStatus(state,message,time=Date.now()){
    $("submitTurn").scrollIntoView({block:"nearest"});
  }
 }
+$("retryRequest").onclick=async()=>{
+ const item=flow.lastRequest;
+ if(!item||busy||pendingTurn||reviewing)return;
+ const owner=project,button=$("retryRequest");button.disabled=true;
+ try{
+   const rows=await api("lab-history");
+   if(owner!==project||busy||pendingTurn||reviewing||!Array.isArray(rows))return;
+   const found=rows.find(r=>r.request?.requestId===item.id);
+   if(found){
+     labRows=rows;activate(rows.indexOf(found)+1);
+     item.state="done";item.reason="V"+found.index+" saved locally";await persistFlow();
+     sendStatus("done",item.reason);return;
+   }
+   if(item.fromReview){setStage(1);$("reviewStatus").textContent="No saved response found. Review the request before sending again.";}
+   else {
+     const field=$("promptText");
+     if(field.value.trim()&&field.value!==item.message&&!confirm(Locale.translate("Replace your current draft?")))return;
+     field.value=item.message;field.focus();
+     $("connection").textContent="No saved response found. Review the request before sending again.";
+   }
+ }catch(e){if(owner===project)$("connection").textContent=e.message;}
+ finally{button.disabled=false;}
+};
 async function requestRevision(demo,fromReview=false){
   if(pendingTurn)return;
   const blocked=reason=>sendStatus("blocked",reason);
