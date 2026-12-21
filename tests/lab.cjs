@@ -98,7 +98,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
     assert.equal(await p.evaluate(()=>mesh.material.roughness),.38);
     await p.selectOption("#finish","Bone");
     await p.evaluate(()=>{
-      const floorShader={uniforms:T.ShaderLib.shadow.uniforms,fragmentShader:T.ShaderLib.shadow.fragmentShader};
+      const floorShader={vertexShader:T.ShaderLib.shadow.vertexShader,uniforms:T.ShaderLib.shadow.uniforms,fragmentShader:T.ShaderLib.shadow.fragmentShader};
       softenShadow(floorShader);
       if(!floorShader.fragmentShader.includes("gl_FragColor.a+="))throw Error("Missing floor alpha dither");
       const solid={uniforms:{...T.ShaderLib.standard.uniforms},vertexShader:T.ShaderLib.standard.vertexShader,fragmentShader:T.ShaderLib.standard.fragmentShader};
@@ -109,7 +109,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
         if(!solid.fragmentShader.includes(token))throw Error("Missing shader stage "+token);
       if(solid.fragmentShader.includes("gl_FragColor.a+="))throw Error("Solid opacity changed");
     });
-    assert(await p.evaluate(()=>shadowKernel.includes("sumWeight")&&boneLighting.includes("directSpecular")));
+    assert(await p.evaluate(()=>areaShader.includes("sumWeight")&&shadowKernel.includes("areaVisibility")&&boneLighting.includes("directSpecular")));
     await p.evaluate(()=>{
       const pos=mesh.geometry.attributes.position.array.slice();
       for(const id of ["scattering","fibreStrength","poreDepth"]){
@@ -323,6 +323,22 @@ const fs=require("fs"), assert=require("node:assert/strict");
       zoom=35;yaw=Math.PI/4;pitch=.47;target.set(56.25,-35.25,30);draw();
       return previous;
     });
+    const corners=await p.evaluate(()=>{
+      const previous=$("studioAngle").value,shots=[];
+      const s=studioShadow;
+      if(s.count.value!==16||!s.target)throw Error("Missing studio depth atlas");
+      const count=s.builds;draw();
+      if(count!==s.builds)throw Error("Camera invalidated studio cache");
+      for(const angle of [0,-5,5]){
+        $("studioAngle").value=angle;applyView();
+        shots.push(renderer.domElement.toDataURL().split(",")[1]);
+      }
+      if(s.builds<count+2)throw Error("Stale studio angle");
+      $("softShadows").checked=false;applyView();
+      if(s.target||s.count.value)throw Error("Retained studio shadows");
+      $("studioAngle").value=previous;$("softShadows").checked=true;applyView();
+      return shots;
+    });
     const frames=await p.evaluate(()=>{
       const gl=renderer.getContext(),shots=[];
       function frame(mm,save=false){
@@ -382,9 +398,9 @@ const fs=require("fs"), assert=require("node:assert/strict");
     }));
     await p.evaluate(([z,y,t,...point])=>{zoom=z;yaw=y;pitch=t;target.fromArray(point);draw();},rimPose);
     const comparison=await browser.newPage();
-    await comparison.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*7})));
+    await comparison.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*10})));
     await comparison.setContent('<style>body{margin:0}img{display:block}</style>'+
-      [polishedView,carvedView,translatedView,off,thin,medium,wide].map(b=>'<img src="data:image/png;base64,'+b.toString("base64")+'">').join(""));
+      [polishedView,carvedView,translatedView,off,thin,medium,wide,...corners.map(x=>Buffer.from(x,"base64"))].map(b=>'<img src="data:image/png;base64,'+b.toString("base64")+'">').join(""));
     await comparison.locator("body").screenshot({path:"Frizz.png"});
     await comparison.close();
     await p.evaluate(()=>{zoom=1.1;box.getCenter(target);draw();});

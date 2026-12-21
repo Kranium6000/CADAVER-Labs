@@ -1,1 +1,1 @@
-Rebuilt preview bevels with a continuous depth and lighting profile. Hide exposed interior faces at rounded silhouettes of closed solids, preserve two-sided sections, and soften the transitions between carving strokes. No changes to STL geometry.
+Rebuild soft studio shadows from multiple perspectives across the light source. The floor and model share the same visibility calculation, with up to 16 cached views on Ultra. Camera moves reuse the cache. STL geometry is unchanged.

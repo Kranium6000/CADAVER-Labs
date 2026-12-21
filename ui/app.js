@@ -120,11 +120,130 @@ const floor = new T.Mesh(
   new T.ShadowMaterial({ opacity: 0.32, depthWrite: false, dithering:true }),
 );
 floor.receiveShadow = true;
-// Filter depth comparisons around texel centres with continuous weights.
-// This keeps the penumbra smooth even at high magnification.
+// Orthographic views across a finite studio source. Cache in model space:
+// orbiting, zooming and changing the finish do not move the light or caster.
+const studioShadow={
+  target:null,geometry:null,version:-1,axis:new V(),builds:0,
+  atlas:{value:null},tile:{value:0},count:{value:0},span:{value:1},
+  transforms:{value:Array.from({length:16},()=>new T.Matrix4())},
+  camera:new T.OrthographicCamera(),scene:new T.Scene(),
+  depth:new T.MeshDepthMaterial({colorWrite:false}),caster:null
+};
+function clearStudioShadow(){
+  const s=studioShadow;
+  s.target?.dispose();s.target=null;s.atlas.value=null;s.count.value=0;
+  if(s.caster)s.scene.remove(s.caster);
+  s.geometry=s.caster=null;
+}
+function prepareStudioShadow(){
+  const s=studioShadow;
+  if(!mesh?.visible||!key.castShadow||renderTier<3||!renderer.capabilities.isWebGL2||
+     mesh.userData.draft||mesh.userData.diff||$("axis").selectedIndex||$("wire").checked||$("ghost").checked){
+    if(s.target)clearStudioShadow();
+    return;
+  }
+  // Moving vertices invalidate the atlas every frame. Keep the live
+  // directional map for these frames, then rebuild once at rest.
+  if(stopMotion){s.count.value=0;return;}
+  const g=mesh.geometry,version=g.attributes.position.version;
+  const axis=key.position.clone().sub(key.target.position).normalize();
+  const grid=renderTier===6?4:renderTier===5?3:2;
+  const tile=Math.min(768,Math.floor(renderer.capabilities.maxTextureSize/grid));
+  const size=tile*grid;
+  if(s.target&&(s.target.width!==size||s.geometry!==g))clearStudioShadow();
+  if(s.target&&s.axis.distanceToSquared(axis)<1e-12&&version===s.version){
+    s.count.value=grid*grid;return;
+  }
+  if(!s.target){
+    s.target=new T.WebGLRenderTarget(size,size,{format:T.RedFormat,
+      depthTexture:new T.DepthTexture(size,size,T.UnsignedIntType),
+      minFilter:T.NearestFilter,magFilter:T.NearestFilter});
+    s.atlas.value=s.target.depthTexture;s.tile.value=tile;
+    s.geometry=g;s.caster=new T.Mesh(g,s.depth);s.scene.add(s.caster);
+    g.addEventListener("dispose",releaseStudioCaster);
+  }
+  // For a closed solid the first exit is a genuine blocker even at
+  // grazing angles. Open sheets must cast from either side.
+  s.depth.side=g.userData.closedExterior?T.BackSide:T.DoubleSide;
+  const span=s.span.value=Math.max(.01,box.getSize(new V()).length())*1.08;
+  const cam=s.camera,r=span*.5;
+  Object.assign(cam,{left:-r,right:r,bottom:-r,top:r,near:r,far:3*r});
+  cam.up.set(0,0,1);cam.updateProjectionMatrix();
+  const right=new V().crossVectors(axis,cam.up).normalize(),up=new V().crossVectors(right,axis);
+  const old=renderer.getRenderTarget(),auto=renderer.autoClear;
+  try{
+    renderer.autoClear=false;
+    s.target.viewport.set(0,0,size,size);
+    renderer.setRenderTarget(s.target);renderer.clear(false,true,false);
+    for(let i=0;i<grid*grid;i++){
+      const angle=i*2.39996323,radius=.105*Math.sqrt((i+.5)/(grid*grid));
+      const dir=axis.clone().addScaledVector(right,radius*Math.cos(angle))
+        .addScaledVector(up,radius*Math.sin(angle)).normalize();
+      cam.position.copy(key.target.position).addScaledVector(dir,span);
+      cam.lookAt(key.target.position);cam.updateMatrixWorld();
+      s.transforms.value[i].multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);
+      s.target.viewport.set((i%grid)*tile,Math.floor(i/grid)*tile,tile,tile);
+      renderer.setRenderTarget(s.target);renderer.render(s.scene,cam);
+    }
+    s.axis.copy(axis);s.version=version;s.count.value=grid*grid;s.builds++;
+  }finally{renderer.setRenderTarget(old);renderer.autoClear=auto;}
+}
+function releaseStudioCaster(event){
+  if(event.target===studioShadow.geometry)clearStudioShadow();
+}
+const areaShader=`
+  varying vec3 studioPoint;
+  uniform highp sampler2D studioDepth;
+  uniform mat4 studioProjection[16];
+  uniform float studioTile,studioSpan;
+  uniform int studioCount;
+  float areaVisibility(vec3 point,vec3 n){
+    float grid=sqrt(float(studioCount)),sumWeight=0.,visible=0.;
+    for(int i=0;i<16;i++){
+      if(i>=studioCount)break;
+      mat4 lightVP=studioProjection[i];
+      vec3 local=(lightVP*vec4(point,1.)).xyz*.5+.5;
+      vec3 projected=mat3(lightVP)*n*(studioSpan*.5);
+      float cosine=-projected.z;
+      float weight=max(cosine,0.);
+      if(weight<=0.)continue;
+      sumWeight+=weight;
+      if(any(lessThan(local,vec3(0.)))||any(greaterThan(local,vec3(1.)))){
+        visible+=weight;continue;
+      }
+      vec2 cell=local.xy*studioTile-.5;
+      vec2 base=floor(cell),f=fract(cell);
+      vec2 origin=vec2(mod(float(i),grid),floor(float(i)/grid))*studioTile;
+      // Each tap lies on its own ray. Correct only the sub-texel
+      // displacement on this receiver, never across the whole penumbra.
+      vec2 depthSlope=projected.xy/max(cosine,.04);
+      float pass=0.;
+      for(int j=0;j<4;j++){
+        vec2 bit=vec2(mod(float(j),2.),floor(float(j)*.5));
+        vec2 uv=origin+clamp(base+bit,vec2(0.),vec2(studioTile-1.))+.5;
+        float z=texture2D(studioDepth,uv/(studioTile*grid)).x;
+        float gap=(z-local.z)*studioTile-dot(depthSlope,base+bit-cell);
+        vec2 w=mix(1.-f,f,bit);
+        pass+=w.x*w.y*smoothstep(-.52,-.04,gap);
+      }
+      visible+=weight*mix(1.,pass,smoothstep(.04,.13,cosine));
+    }
+    return sumWeight>0.?visible/sumWeight:0.;
+  }
+`;
 const shadowKernel=T.ShaderChunk.shadowmap_pars_fragment.replace(
  /#if defined\( SHADOWMAP_TYPE_PCF \)[\s\S]*?#elif defined\( SHADOWMAP_TYPE_PCF_SOFT \)/,
  `#if defined( SHADOWMAP_TYPE_PCF )
+    if(studioCount>0){
+      #ifdef CAD_ROUNDED
+        return areaVisibility(studioPoint+surfaceP-rimCoord.xyz,surfaceN*(gl_FrontFacing?1.:-1.));
+      #elif defined(STANDARD) && !defined(FLAT_SHADED)
+        return areaVisibility(studioPoint,inverseTransformDirection(normalize(vNormal),viewMatrix)*(gl_FrontFacing?1.:-1.));
+      #else
+        return areaVisibility(studioPoint,vec3(0.,0.,1.));
+      #endif
+    }
+    // Single-map fallback during deformation and on WebGL 1.
     vec2 sampleCell=shadowCoord.xy*shadowMapSize;
     // Estimate the receiver plane in shadow texels. Comparing every tap
     // against the centre depth produces stripes even on a flat sloping face.
@@ -207,7 +326,12 @@ const shadowKernel=T.ShaderChunk.shadowmap_pars_fragment.replace(
     shadow=coverage*mix(1.,shadow,smoothstep(.026,.085,incidence));
   #elif defined( SHADOWMAP_TYPE_PCF_SOFT )`);
 function softenShadow(shader){
-  Object.assign(shader.uniforms,{samplePhase,studioSpin});
+  const s=studioShadow;
+  Object.assign(shader.uniforms,{samplePhase,studioSpin,studioDepth:s.atlas,studioTile:s.tile,
+    studioSpan:s.span,studioCount:s.count,studioProjection:s.transforms});
+  shader.vertexShader="varying vec3 studioPoint;\n"+shader.vertexShader.replace("#include <project_vertex>",
+    "#include <project_vertex>\nstudioPoint=(modelMatrix*vec4(transformed,1.)).xyz;");
+  shader.fragmentShader=areaShader+shader.fragmentShader;
   const env=T.ShaderChunk.envmap_physical_pars_fragment.replace(
     /textureCubeUV\(\s*envMap,\s*(worldNormal|reflectVec)\s*,/g,"textureCubeUV( envMap, studioSpin * $1,");
   shader.fragmentShader="uniform mat3 studioSpin; uniform float samplePhase;\n"+
@@ -685,6 +809,7 @@ function draw() {
   hideInk();
   detailLayer();
   updateMark();
+  prepareStudioShadow();
   if(renderTier===0)rasterView(w,h);
   else if(supportsResolve()&&+$("contactAO").value)refineView(settlePass.epoch,true);
   else renderer.render(scene,camera);
