@@ -1,2 +1,1 @@
-Settings > Appearance adds seven render quality levels. Step down from Ultra to Minimum, then move one more step left for a live ASCII raster. Individual preferences are preserved. Quality only changes the viewport.
-The quality slider shows separate stops for each level. Click a stop, drag or use the arrow keys to select a level.
+Render quality now uses a single slider with seven fixed stops, a filled track and a round thumb. Drag, click or use the arrow keys. The first stop below Minimum still activates ASCII.

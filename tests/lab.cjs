@@ -314,7 +314,13 @@ const fs=require("fs"), assert=require("node:assert/strict");
     assert.equal(await stops.count(),7);
     async function checkStop(n){
       assert.equal(await quality.inputValue(),String(n));
-      assert.equal(await p.locator("#qualityStops .active").innerText(),n?String(n):"?");
+      assert.equal(await stops.evaluateAll(nodes=>nodes.findIndex(el=>el.classList.contains("active"))),n);
+      assert.equal(await p.locator("#qualityStops .passed").count(),n);
+      assert(await quality.evaluate((slider,index)=>{
+        const dot=document.querySelector("#qualityStops .active").getBoundingClientRect();
+        const rail=slider.getBoundingClientRect(),width=parseFloat(getComputedStyle(slider).getPropertyValue("--knob"));
+        return Math.abs(dot.x+dot.width/2-(rail.x+width/2+(rail.width-width)*index/6))<1;
+      },n));
       assert.equal(await p.evaluate(()=>renderTier),n);
     }
     await checkStop(0);
