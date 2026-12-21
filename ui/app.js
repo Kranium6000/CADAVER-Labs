@@ -624,11 +624,42 @@ const boneLighting=T.ShaderChunk.lights_fragment_begin.replace(
        diffusion*(.22*boneScatter)*(1.-.30*pitDepth);
   }`);
 
-const stainAmount={value:.58};
+// Cache the first entry depth from the fixed rim light in model space.
+// This estimates optical path length for a solid. A cavity between surfaces
+// counts toward the path, so disconnected shells err on the darker side.
+const lightEntries=new WeakMap();
+function lightEntry(g,direction=rimLight.position){
+  if(lightEntries.has(g))return lightEntries.get(g);
+  const size=Math.min(1536,renderer.capabilities.maxTextureSize);
+  const depth=new T.WebGLRenderTarget(size,size,{minFilter:T.NearestFilter,magFilter:T.NearestFilter});
+  const span=Math.max(.01,g.boundingBox.getSize(new V()).length())*1.04;
+  const center=g.boundingBox.getCenter(new V()),dir=direction.clone().normalize();
+  const camera=new T.OrthographicCamera(-span/2,span/2,span/2,-span/2,span*.5,span*1.5);
+  camera.position.copy(center).addScaledVector(dir,span);
+  camera.lookAt(center);camera.updateMatrixWorld();
+  const projection=new T.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+  const scene=new T.Scene(),mat=new T.MeshDepthMaterial({depthPacking:T.RGBADepthPacking,side:T.FrontSide});
+  scene.add(new T.Mesh(g,mat));
+  const previous=renderer.getRenderTarget(),clear=renderer.getClearColor(new T.Color()),alpha=renderer.getClearAlpha();
+  try{
+    renderer.setRenderTarget(depth);renderer.setClearColor(0xffffff,1);
+    renderer.render(scene,camera);
+  }finally{
+    renderer.setRenderTarget(previous);renderer.setClearColor(clear,alpha);mat.dispose();
+  }
+  const entry={depth,projection,span,dir};
+  lightEntries.set(g,entry);
+  g.addEventListener("dispose",()=>{depth.dispose();lightEntries.delete(g);});
+  return entry;
+}
+const strokeStrength={value:.5},stainAmount={value:.58};
 function polishedBone(shader){
   boneSurface(shader);
   const field=patinaField(this.userData.polishGeometry);
-  Object.assign(shader.uniforms,{stainAmount,stainMap:{value:field.map},
+  const entry=lightEntries.get(this.userData.polishGeometry);
+  Object.assign(shader.uniforms,{strokeStrength,rimEntry:{value:entry.depth.texture},
+    rimProjection:{value:entry.projection},rimSpan:{value:entry.span},rimAxis:{value:entry.dir},
+    stainAmount,stainMap:{value:field.map},
     stainLow:{value:field.low},stainScale:{value:field.scale}});
   shader.vertexShader="attribute float recess; varying float patchContact; varying vec3 cutNormal;\n"+shader.vertexShader.replace("#include <begin_vertex>",
     "#include <begin_vertex>\ncutNormal=normal;patchContact=recess;");
@@ -637,7 +668,28 @@ function polishedBone(shader){
     varying vec3 cutNormal;
     uniform sampler2D stainMap;
     uniform vec3 stainLow;
-    uniform float stainScale,stainAmount;
+    uniform float stainScale,stainAmount,strokeStrength,rimSpan;
+    uniform mat4 rimProjection;
+    uniform sampler2D rimEntry;
+    uniform vec3 rimAxis;
+    // Curved, tapered gouge impressions. Overlapping cuts take the deepest
+    // profile, leaving a soft arris between neighbouring strokes.
+    float boneHash(vec3 p);
+    float gouges(vec2 uv,float seed){
+      vec2 cell=floor(uv);
+      float depthCut=0.;
+      for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){
+        vec2 keyCut=cell+vec2(float(x),float(y));
+        vec3 h=vec3(boneHash(vec3(keyCut,seed)),boneHash(vec3(keyCut,seed+17.)),boneHash(vec3(keyCut,seed+31.)));
+        vec2 d=uv-keyCut-.5-.8*(h.xy-.5);
+        d.x+=(h.z-.5)*d.y*.53+.12*d.y*d.y;
+        float width=.54+.25*h.z;
+        float profile=1.-d.x*d.x/(width*width)-d.y*d.y*1.46;
+        float cut=max(0.,profile)*(.63+.37*h.x);
+        depthCut=max(depthCut,cut*smoothstep(0.,.16,cut));
+      }
+      return depthCut;
+    }
     vec4 stainSlice(vec2 xy,float layer){
       vec2 tile=vec2(mod(layer,12.),floor(layer/12.));
       return texture2D(stainMap,(144.*tile+xy+.5)/1728.);
@@ -657,9 +709,32 @@ function polishedBone(shader){
     bundles*=.22+.35*patina;
     diffuseColor.rgb*=mix(vec3(1.12,1.21,1.32),vec3(1.01,1.025,1.07),cutTone);
     diffuseColor.rgb*=mix(vec3(1.),vec3(.68,.49,.32),patina);
-    float relief=bundles`).replace("roughnessFactor=clamp(roughnessFactor+",
-    "roughnessFactor=clamp(roughnessFactor+.32*patina+.045*cutTone+")
+    float tool=0.;
+    if(strokeStrength>0. && footprint<1.2){
+      vec3 nCut=normalize(cutNormal);
+      vec3 weights=abs(vec3(dot(nCut,crossBone),dot(nCut,cross(axisBone,crossBone)),dot(nCut,axisBone)));
+      weights*=weights;weights*=weights;
+      weights/=max(dot(weights,vec3(1.)),.001);
+      vec3 toolP=fibresP+vec3(.32*growth,.4*grainBend,.65*marrow);
+      float scoop=0.;
+      if(weights.x>.001)scoop+=weights.x*gouges(toolP.yz/vec2(1.38,4.7),74.);
+      if(weights.y>.001)scoop+=weights.y*gouges(toolP.xz/vec2(1.56,5.3),123.);
+      if(weights.z>.001)scoop+=weights.z*gouges(toolP.xy/vec2(1.21,3.8),182.);
+      tool=strokeStrength*(scoop-.34)*(1.-smoothstep(.24,1.2,footprint));
+      diffuseColor.rgb*=1.-tool*vec3(.065,.092,.13);
+    }
+    float relief=-tool*3.1+bundles`).replace("roughnessFactor=clamp(roughnessFactor+",
+    "roughnessFactor=clamp(roughnessFactor+.11*tool+.32*patina+.045*cutTone+")
     .replace(".32,.96);",".19,.96);")
+    .replace("vec3 high=max(outgoingLight",`
+      vec3 shadowPoint=(rimProjection*vec4(boneP,1.)).xyz*.5+.5;
+      float firstDepth=unpackRGBAToDepth(texture2D(rimEntry,shadowPoint.xy));
+      float pathMM=max(0.,shadowPoint.z-firstDepth)*rimSpan;
+      float backFace=max(0.,-dot(normalize(cutNormal),rimAxis));
+      vec3 transmissionRGB=exp(-pathMM*vec3(.31,.53,.85));
+      outgoingLight+=diffuseColor.rgb*transmissionRGB*vec3(.65,.52,.39)*
+        boneScatter*backFace*(1.-smoothstep(.999,1.,firstDepth))*(1.-.6*patina);
+      vec3 high=max(outgoingLight`)
     .replace("normal-.049*slope","normal-.018*slope")
     .replace("grainAmount*(vein-.5)*vec3(.13,.21,.29)","grainAmount*(vein-.5)*vec3(.055,.105,.17)");
 }
@@ -826,13 +901,15 @@ function style() {
   bevelWidth.value=+$("bevel").value;
   $("bevelValue").textContent=bevelWidth.value.toFixed(2)+" mm";
   const bevel=bevelWidth.value>0&&!m.vertexColors&&!$("wire").checked&&!$("ghost").checked&&!measuring&&!$("axis").selectedIndex&&!mesh.userData.draft;
-  const polished=bone&&$("finish").selectedIndex===4&&!mesh.userData.draft;
+  const polished=bone&&$("finish").selectedIndex>=4&&!mesh.userData.draft;
+  strokeStrength.value=$("finish").selectedIndex===5 ? +$("carving").value/100 : 0;
   if((bevel||polished)&&!mesh.geometry.attributes.edgeMM)prepareBevel(mesh.geometry);
   stainAmount.value=+$("patina").value/100;
   m.envMap=m.vertexColors||$("wire").checked||$("ghost").checked?null:studioLighting();
   m.envMapIntensity=polished ? .62 : .46;
   m.onBeforeCompile=bone? (bevel?bevelBone:boneSurface):(bevel?bevelPlain:softenShadow);
   if(polished){
+    lightEntry(mesh.geometry);
     m.userData.polishGeometry=mesh.geometry;
     m.onBeforeCompile=bevel?polishedBevel:polishedBone;
   }else delete m.userData.polishGeometry;
@@ -841,7 +918,7 @@ function style() {
   boneFibres.value=+$("fibreStrength").value/100;
   boneScatter.value=+$("scattering").value/100;
   m.dithering=true;
-  m.roughness = [0.83,0.38,0.3,.68,.26][$("finish").selectedIndex];
+  m.roughness = [0.83,0.38,0.3,.68,.26,.26][$("finish").selectedIndex];
   m.metalness = $("finish").selectedIndex === 2 ? 0.53 : 0;
   m.wireframe = $("wire").checked;
   m.transparent = $("ghost").checked;

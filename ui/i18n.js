@@ -80,6 +80,8 @@ Enter a build size from 1 to 10000 mm. Reset to 250 mm.|Ange ett mått från 1 t
 Appearance|Utseende
 Bone|Ben
 Polished bone|Polerat ben
+Carved bone|Karvat ben
+Carving depth|Skärdjup
 Patina in recesses|Patina i fördjupningar
 Visual bevel|Visuell fasning
 Bone detail|Benstruktur

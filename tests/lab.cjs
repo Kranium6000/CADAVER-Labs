@@ -109,6 +109,17 @@ const fs=require("fs"), assert=require("node:assert/strict");
       if(pos.some((v,i)=>mesh.geometry.attributes.position.array[i]!==v))throw Error("Appearance changed model");
     });
     await p.evaluate(()=>{
+      for(const mm of [1,6]){
+        const testBox=new T.BoxGeometry(10,10,mm);
+        testBox.computeBoundingBox();
+        const entry=lightEntry(testBox,new V(0,0,1)),pixel=new Uint8Array(4);
+        renderer.readRenderTargetPixels(entry.depth,entry.depth.width/2,entry.depth.height/2,1,1,pixel);
+        const first=pixel.reduce((sum,c,i)=>sum+c*256**(i-4),0);
+        const back=new V(0,0,-mm/2).applyMatrix4(entry.projection).z*.5+.5;
+        if(Math.abs((back-first)*entry.span-mm)>.02)throw Error("Rim depth "+mm+" "+pixel);
+        testBox.dispose();
+        if(lightEntries.has(testBox))throw Error("Leaked rim target");
+      }
       const sample=new T.BoxGeometry(10,10,10).toNonIndexed(),before=sample.attributes.position.array.slice();
       prepareBevel(sample);
       if(creaseLines.get(sample).length)throw Error("Convex cube should have no patina");
@@ -214,10 +225,25 @@ const fs=require("fs"), assert=require("node:assert/strict");
     });
     const polishedView=await p.locator("#view").screenshot();
     assert(!plainView.equals(polishedView));
+    await p.evaluate(()=>{
+      $("finish").value="Carved bone";$("carving").value=0;applyView();
+      if($("carvingRow").hidden||strokeStrength.value!==0||preferences().carving!=="0")
+        throw Error("Carving zero");
+    });
+    const smoothView=await p.locator("#view").screenshot();
+    assert(smoothView.equals(polishedView),"Zero carving differs from polished bone");
+    await p.evaluate(()=>{
+      const pos=mesh.geometry.attributes.position.array,before=pos.slice();
+      $("carving").value=50;applyView();
+      if(strokeStrength.value!==.5||preferences().finish!=="Carved bone")throw Error("Carving control");
+      if(before.some((v,i)=>pos[i]!==v))throw Error("Carving modified positions");
+    });
+    const carvedView=await p.locator("#view").screenshot();
+    assert(!smoothView.equals(carvedView),"Carving has no visible effect");
     const comparison=await browser.newPage();
     await comparison.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*2})));
     await comparison.setContent('<style>body{margin:0}img{display:block}</style>'+
-      [plainView,polishedView].map(b=>'<img src="data:image/png;base64,'+b.toString("base64")+'">').join(""));
+      [polishedView,carvedView].map(b=>'<img src="data:image/png;base64,'+b.toString("base64")+'">').join(""));
     await comparison.locator("body").screenshot({path:"Frizz.png"});
     await comparison.close();
     await p.evaluate(()=>{zoom=1.1;box.getCenter(target);draw();});
