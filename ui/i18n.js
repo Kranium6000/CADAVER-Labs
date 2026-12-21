@@ -35,6 +35,9 @@ Search actions…|Sök kommandon…
 ↑ ↓ Navigate · Enter to run · Esc to close|↑ ↓ Navigera · Enter för att köra · Esc för att stänga
 No matching action.|Inget matchande kommando.
 Not previewed|Ej förhandsvisad
+Render preview|Rendera förhandsvisning
+Rendering preview…|Renderar förhandsvisning…
+Wait for the version preview to finish.|Vänta tills versionsförhandsvisningen är klar.
 saved versions|sparade versioner
 Active|Aktiv
 Reference|Referens

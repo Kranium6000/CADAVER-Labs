@@ -3086,6 +3086,7 @@ window.addEventListener("pagehide",()=>{
 setInterval(()=>saveSessionNow(),1000);
 async function load(route,options={}){
   if(projectLoad)return;
+  if(railPreviewing)return msg(tr("Wait for the version preview to finish."));
   const first=!project;
   if(!first&&welcome&&route!=="new"&&($("briefInput").value.trim()||$("projectTitle").value.trim())&&
      !confirm(Locale.translate("Discard this unsaved brief?")))return;
@@ -3195,6 +3196,7 @@ $("apply").onclick = () => {
 };
 async function exportModel() {
   if (difference) return msg("Exit Diff to export the current model");
+  if(railPreviewing)return msg(tr("Wait for the version preview to finish."));
   closeInspection();
   let list = parts.length
     ? parts.filter((p) => p.checked).map((p) => p.value)
@@ -3455,7 +3457,7 @@ function activate(i){
   versionReference=null;difference="";baseline=null;
   $("legend").hidden=true;$("export").title="";
   const entry=i?labRows[i-1]:null;
-  project.code=entry?.code??originalSource;
+  project.code=(entry?.code??originalSource).replace(/\r\n?/g,"\n");
   $("code").value=project.code;
   $("source").hidden=true;
   resetCache();variants();
@@ -4090,11 +4092,27 @@ async function reviewVideo(id,data){
 
 // Workbench: history snapshots, geometry inspection and print records.
 // These views never modify the source STL or exported coordinates.
-let versionImages={},railSelected=0,railSaving=false,printRecords=[],printOutcome="success",printPhoto=null,printLogWriting=false;
+let versionImages={},railSelected=0,railSaving=false,railPreviewing=false,printRecords=[],printOutcome="success",printPhoto=null,printLogWriting=false;
 const tr=s=>Locale.translate(s);
+function versionDefaults(source){
+ const data={};let hidden=false;
+ for(const line of source.split("\n")){
+   const group=line.match(/^\s*\/\*\s*\[([^\]]+)\]/);
+   if(group){hidden=group[1]==="Hidden";continue;}
+   if(/^\s*(module|function)\b|\{/.test(line))break;
+   const m=line.match(/^([A-Za-z_]\w*)\s*=\s*(.+?)\s*;\s*(?:\/\/\s*\[(.*?)\])?/);
+   if(!m||hidden||m[1]==="__proto__")continue;
+   try{const x=JSON.parse(m[2]);if(x!==null&&typeof x!=="object")data[m[1]]=x;}catch{}
+ }
+ return data;
+}
 function revisionEntry(i){
- const row=i?labRows[i-1]:null;
- return {code:row?.code??originalSource,params:row?.state?.params??{},parts:row?.state?.parts??null,row};
+ const row=i?labRows[i-1]:null,code=row?.code??originalSource;
+ return {code,params:row?.state?.params??versionDefaults(code),parts:row?.state?.parts??null,row};
+}
+function atVersion(entry){
+ return project?.code.replace(/\r\n?/g,"\n")===entry.code.replace(/\r\n?/g,"\n")&&JSON.stringify(entry.params)===JSON.stringify(snapshot())&&
+   (entry.parts?JSON.stringify(entry.parts)===JSON.stringify(parts.filter(p=>p.checked).map(p=>p.value)):parts.every(p=>p.checked));
 }
 const versionLabel=i=>i?"V"+i:tr("Original");
 function renderVersionRail(){
@@ -4123,10 +4141,13 @@ function renderVersionRail(){
  $("versionContext").textContent=labRows.length+" "+tr("saved versions");
  $("versionDetails").textContent=versionLabel(railSelected)+" · "+(entry.row?.note||tr("Original source"))+
    (entry.row?.time?"\n"+new Date(entry.row.time).toLocaleString():"");
- $("versionRestore").disabled=busy||pendingTurn||railSaving||railSelected===selectedRev&&project?.code===entry.code&&(!entry.row?.state||JSON.stringify(entry.params)===JSON.stringify(snapshot()));
- $("versionCompare").disabled=busy||pendingTurn||railSaving||!previousFull||!!difference||railSelected===selectedRev&&project?.code===entry.code&&(!entry.row?.state||JSON.stringify(entry.params)===JSON.stringify(snapshot()));
- $("saveCheckpoint").disabled=busy||pendingTurn||railSaving||!previousFull||!!difference;
+ $("versionRestore").disabled=busy||pendingTurn||railSaving||railPreviewing||railSelected===selectedRev&&atVersion(entry);
+ $("versionCompare").disabled=busy||pendingTurn||railSaving||railPreviewing||!previousFull||!!difference||railSelected===selectedRev&&atVersion(entry);
+ $("saveCheckpoint").disabled=busy||pendingTurn||railSaving||railPreviewing||!previousFull||!!difference;
  $("versionExitDiff").hidden=!versionReference;
+ $("versionPreview").hidden=!!versionImages[railSelected]&&!railPreviewing;
+ $("versionPreview").disabled=busy||pendingTurn||railSaving||railPreviewing||!!difference;
+ $("versionPreview").textContent=railPreviewing?"Rendering preview…":"Render preview";
 }
 function openVersionRail(){
  if(!project||welcome||stageIndex<2)return;
@@ -4137,18 +4158,18 @@ function openVersionRail(){
 $("versionsQuick").onclick=()=>{$("versionRail").hidden?openVersionRail():$("versionRail").hidden=true;};
 $("closeVersions").onclick=()=>{$("versionRail").hidden=true;};
 $("versionRestore").onclick=()=>{
- if(busy||pendingTurn||railSaving)return;
+ if(busy||pendingTurn||railSaving||railPreviewing)return;
  const i=railSelected;
  if($( "code").value!==project.code.replace(/\r\n?/g,"\n")&&!confirm(tr("Discard unapplied code edits?")))return;
  if(!confirm(tr("Restore this version to the workspace? Save a version first to keep your current edits.")))return;
  activate(i);railSelected=i;renderVersionRail();
 };
 $("saveCheckpoint").onclick=async()=>{
- if(!project||welcome||busy||pendingTurn||railSaving||!previousFull||difference)return;
+ if(!project||welcome||busy||pendingTurn||railSaving||railPreviewing||!previousFull||difference)return;
  if($("code").value!==project.code.replace(/\r\n?/g,"\n"))return $("versionDetails").textContent=tr("Apply your code edits first.");
  const name=$("checkpointName").value.trim()||tr("Local iteration");
  const owner=project;
- railSaving=true;renderVersionRail();
+ railSaving=true;renderVersionRail();let error="";
  try{
    const row=await api("lab-local-version",{code:project.code,name,parent:selectedRev,count:labRows.length,time:Date.now(),state:{params:snapshot(),parts:parts.filter(p=>p.checked).map(p=>p.value)}});
    if(owner!==project)return;
@@ -4159,11 +4180,11 @@ $("saveCheckpoint").onclick=async()=>{
    if(previousFull)onWorkbenchPreview(project,previousFull);
    await saveSessionNow();
    $("versionDetails").textContent=tr("Version saved locally.")+" · "+versionLabel(selectedRev);
- }catch(e){$("versionDetails").textContent=e.message;}
- finally{railSaving=false;renderVersionRail();}
+ }catch(e){error=e.message;}
+ finally{railSaving=false;renderVersionRail();if(error)$("versionDetails").textContent=error;}
 };
 $("versionCompare").onclick=()=>{
- if(busy||pendingTurn||railSaving||difference||!previousFull)return;
+ if(busy||pendingTurn||railSaving||railPreviewing||difference||!previousFull)return;
  if(parts.some(p=>!p.checked))return $("versionDetails").textContent=tr("Select all parts before comparing versions.");
  const ref=revisionEntry(railSelected);
  if(/\b(use|include|import|surface|rands|import_stl|import_dxf|dxf_dim|dxf_cross)\b/.test(project.code+"\n"+ref.code))
@@ -4174,12 +4195,39 @@ $("versionCompare").onclick=()=>{
  $("versionDetails").textContent=versionLabel(selectedRev)+" ↔ "+versionLabel(railSelected)+" · "+tr("Green added · Red removed");
 };
 $("versionExitDiff").onclick=()=>{if(busy)return;difference="";versionReference=null;$("legend").hidden=true;$("export").title="";buttons();preview();renderVersionRail();};
+$("versionPreview").onclick=async()=>{
+ if(busy||pendingTurn||railPreviewing||railSaving||difference)return;
+ const owner=project,i=railSelected,entry=revisionEntry(i);
+ railPreviewing=true;renderVersionRail();let error="";
+ try{
+   const hasParts=/\/\/\s*cadaver-parts:\s*(.+)/.test(entry.code);
+   const names=hasParts?entry.code.match(/\/\/\s*cadaver-parts:\s*(.+)/)[1].split(",").map(x=>x.trim()):[];
+   const selected=entry.parts??names;
+   const targets=hasParts&&selected.length!==names.length?selected:[hasParts?"All":null];
+   if(!targets.length)throw Error(tr("Select a part"));
+   const buffers=[];
+   for(const part of targets){
+     const data=await api("render",{code:entry.code,params:{...entry.params,...(part?{part}:{})},ticket:crypto.randomUUID()});
+     if(project!==owner)return;
+     const view=new DataView(data),n=view.getUint32(80,true);
+     if(!n||84+n*50!==data.byteLength)throw Error("Invalid STL");
+     const pos=new Float32Array(n*9);
+     for(let j=0;j<n;j++)for(let k=0;k<9;k++)pos[j*9+k]=view.getFloat32(96+50*j+4*k,true);
+     buffers.push(pos);
+   }
+   const pos=new Float32Array(buffers.reduce((n,b)=>n+b.length,0));let offset=0;
+   for(const b of buffers){pos.set(b,offset);offset+=b.length;}
+   const g=new T.BufferGeometry();g.setAttribute("position",new T.BufferAttribute(pos,3));g.computeVertexNormals();g.computeBoundingBox();
+   try{const img=projectImage(g);if(!img)throw Error("Could not make preview");versionImages[i]=img;await api("lab-version-previews",{index:i,image:img});}
+   finally{g.dispose();}
+ }catch(e){error=e.message;}
+ finally{railPreviewing=false;if(project===owner){renderVersionRail();if(error)$("versionDetails").textContent=error;}}
+};
 function onWorkbenchPreview(owner,g){
- if(!g||owner!==project||difference||project.code!==revisionEntry(selectedRev).code||versionImages[selectedRev])return;
+ if(!g||owner!==project||difference||versionImages[selectedRev])return;
  const i=selectedRev;
  const entry=revisionEntry(i);
- if(entry.row?.state&&JSON.stringify(entry.params)!==JSON.stringify(snapshot()))return;
- if(parts.some(p=>!p.checked))return;
+ if(!atVersion(entry))return;
  try{
    const image=projectImage(g);if(!image)return;
    versionImages[i]=image;renderVersionRail();

@@ -63,6 +63,11 @@ const fs=require("fs"),assert=require("node:assert/strict"),path=require("node:p
    await p.waitForFunction(()=>selectedRev===2&&!railSaving);
    assert.equal(rows[1].state.params.height,50);
    await p.locator("#versionCards button").nth(1).click();
+   // An older version can obtain a correct thumbnail without replacing the active model.
+   await p.evaluate(()=>{delete versionImages[1];renderVersionRail();});
+   await p.click("#versionPreview");
+   await p.waitForFunction(()=>!!versionImages[1]&&!railPreviewing);
+   assert.equal(await p.evaluate(()=>params.height),50);
    await p.screenshot({path:"Versions.png"});
    await p.click("#versionCompare");
    await p.waitForFunction(()=>!busy&&difference==="version");
