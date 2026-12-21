@@ -672,6 +672,28 @@ function polishedBone(shader){
     uniform mat4 rimProjection;
     uniform sampler2D rimEntry;
     uniform vec3 rimAxis;
+    // Sample a finite light footprint in millimetres. Compute attenuation
+    // before averaging so a distant divider cannot black out an entire tap group.
+    vec3 rimTransmission(vec3 q,vec3 planeNormal){
+      float a=6.2831853*fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+      vec2 disk=vec2(cos(a),sin(a));
+      vec3 sumLight=vec3(0.);
+      float sumRim=0.;
+      float radiusMM=min(3.2,.032*rimSpan);
+      vec2 dz=-planeNormal.xy*sign(planeNormal.z)/max(.25,abs(planeNormal.z));
+      for(int i=0;i<24;i++){
+        float f=(float(i)+.5)/24.;
+        vec2 shift=radiusMM*sqrt(f)*disk;
+        disk=mat2(-.737369,.67549,-.67549,-.737369)*disk;
+        vec4 depthBytes=texture2D(rimEntry,q.xy+shift/rimSpan);
+        float z=dot(depthBytes,vec4(1./16777216.,1./65536.,1./256.,1.))*(255./256.);
+        float distanceMM=(q.z-z)*rimSpan+dot(dz,shift);
+        float w=(1.-f)*(1.-smoothstep(.998,1.,z))*smoothstep(-.15,.12,distanceMM);
+        sumLight+=w*exp(-max(0.,distanceMM)*vec3(.31,.53,.85));
+        sumRim+=w;
+      }
+      return sumLight/max(3.,sumRim);
+    }
     // Curved, tapered gouge impressions. Overlapping cuts take the deepest
     // profile, leaving a soft arris between neighbouring strokes.
     float boneHash(vec3 p);
@@ -728,12 +750,13 @@ function polishedBone(shader){
     .replace(".32,.96);",".19,.96);")
     .replace("vec3 high=max(outgoingLight",`
       vec3 shadowPoint=(rimProjection*vec4(boneP,1.)).xyz*.5+.5;
-      float firstDepth=unpackRGBAToDepth(texture2D(rimEntry,shadowPoint.xy));
-      float pathMM=max(0.,shadowPoint.z-firstDepth)*rimSpan;
       float backFace=max(0.,-dot(normalize(cutNormal),rimAxis));
-      vec3 transmissionRGB=exp(-pathMM*vec3(.31,.53,.85));
-      outgoingLight+=diffuseColor.rgb*transmissionRGB*vec3(.65,.52,.39)*
-        boneScatter*backFace*(1.-smoothstep(.999,1.,firstDepth))*(1.-.6*patina);
+      if(backFace>.001 && boneScatter>0.){
+        vec3 rimN=normalize(mat3(rimProjection)*cutNormal);
+        vec3 transmissionRGB=rimTransmission(shadowPoint,rimN);
+        outgoingLight+=diffuseColor.rgb*transmissionRGB*vec3(.56,.46,.36)*
+          boneScatter*backFace*(1.-.6*patina);
+      }
       vec3 high=max(outgoingLight`)
     .replace("normal-.049*slope","normal-.018*slope")
     .replace("grainAmount*(vein-.5)*vec3(.13,.21,.29)","grainAmount*(vein-.5)*vec3(.055,.105,.17)");

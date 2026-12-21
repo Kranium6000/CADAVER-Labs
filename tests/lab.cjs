@@ -237,7 +237,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
         gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
         return pixels;
       }
-      const baseline=readView();
+      const baseline=readView(),pos=mesh.geometry.attributes.position.array,before=pos.slice();
       $("finish").value="Carved bone";$("carving").value=0;applyView();
       const zero=readView();
       const changed=zero.reduce((n,x,i)=>n+(x!==baseline[i]),0);
@@ -246,13 +246,8 @@ const fs=require("fs"), assert=require("node:assert/strict");
         throw Error("Carving zero");
       $("carving").value=50;applyView();
       if(!readView().some((x,i)=>Math.abs(x-zero[i])>4))throw Error("No carved relief");
-    });
-    await p.evaluate(()=>{
-      const pos=mesh.geometry.attributes.position.array,before=pos.slice();
       if(strokeStrength.value!==.5||preferences().finish!=="Carved bone")throw Error("Carving control");
-      $("carving").value=70;applyView();
       if(before.some((v,i)=>pos[i]!==v))throw Error("Carving modified positions");
-      $("carving").value=50;applyView();
     });
     const carvedView=await p.locator("#view").screenshot();
     assert(!polishedView.equals(carvedView),"Carving has no visible effect");
