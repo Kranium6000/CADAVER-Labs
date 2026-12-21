@@ -290,7 +290,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
       const {edgeMM,edgeTilt}=mesh.geometry.attributes;
       window.savedTilt=edgeTilt.array.slice();
       for(let j=0;j<edgeTilt.count*3;j+=9)for(let k=0;k<3;k++){
-        if(edgeMM.array[j+4*k]===0)for(let n=0;n<3;n++)edgeTilt.array[j+3*n+k]=0;
+        if(edgeMM.array[j+4*k]===0||edgeMM.array[j+3*((k+1)%3)+k]!==0||edgeMM.array[j+3*((k+2)%3)+k]!==0)for(let n=0;n<3;n++)edgeTilt.array[j+3*n+k]=0;
       }
       edgeTilt.needsUpdate=true;draw();
     });
