@@ -145,7 +145,7 @@ const shadowKernel=T.ShaderChunk.shadowmap_pars_fragment.replace(
         blockers+=hit;
       }
     }
-    float spread=clamp(gapSum/max(1.,blockers)*shadowMapSize.x*.065-1.6,0.,15.);
+    float spread=clamp(gapSum/max(1.,blockers)*shadowMapSize.x*.105-1.15,0.,23.);
     float angle=6.2831853*fract(.618034*samplePhase+52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
     vec2 disk=vec2(cos(angle),sin(angle));
     vec2 origin=floor(sampleCell)+0.5;
@@ -190,12 +190,12 @@ function softenShadow(shader){
 
 }
 floor.material.onBeforeCompile=softenShadow;
-const rimLight=new T.DirectionalLight(0xffe6c9,1.12);
+const rimLight=new T.DirectionalLight(0xffe6c9,.35);
 rimLight.position.set(1,1.6,1);
-const skyLight=new T.HemisphereLight(0xfff6e8,0x927c77,1.25);
+const skyLight=new T.HemisphereLight(0xfff6e8,0x927c77,.91);
 skyLight.position.set(0,0,1);
-const fill = new T.DirectionalLight(0xd5e6ff, .80);
-fill.position.set(-1, 2, 1.4);
+const fill = new T.DirectionalLight(0xd5e6ff, .32);
+fill.position.set(-1,.8,1.4);
 scene.add(
   key,
   key.target,
@@ -456,12 +456,14 @@ function makeTargets(w,h){
       vec3 eye=invProj[3][3]==1.&&invProj[2][3]==0.?vec3(0.,0.,1.):normalize(-p);
       if(dot(normalView,eye)<0.)normalView=-normalView;
       float mm=max(1.e-5,min(length(dx),length(dy)));
-      float radius=clamp(4.5/mm,3.,56.);
-      float range=max(4.5,mm*4.);
-      float rng=fract(52.9829189*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715)))+.618034*sampleIndex);
+      // Fixed slice directions avoid crawling patterns as the camera moves.
+      // Quadratic steps include the contact edge and the wider cavity.
+      float radius=clamp(14./mm,4.,86.);
+      float range=max(14.,mm*5.);
+      float rng=.41;
       float total=0.;
-      for(int s=0;s<3;s++){
-        float angle=(float(s)+rng)*1.04719755;
+      for(int s=0;s<4;s++){
+        float angle=(float(s)+rng)*.78539816;
         vec2 ray=vec2(cos(angle),sin(angle));
         vec3 axis=normalize(cross(vec3(ray,0.),eye));
         vec3 along=cross(eye,axis);
@@ -473,26 +475,26 @@ function makeTargets(w,h){
         for(int side=0;side<2;side++){
           float signRay=side==0?-1.:1.;
           float horizon=-1.;
-          for(int k=0;k<5;k++){
-            float stride=(float(k)+.3+.64*rng)/5.;
+          for(int k=0;k<7;k++){
+            float stride=(float(k)+.34)/7.;
             vec2 uv=coord+floor(ray*signRay*(1.+stride*stride*radius)+.5)*pixel;
             if(any(lessThan(uv,vec2(0.)))||any(greaterThan(uv,vec2(1.))))continue;
             vec3 delta=surface(uv)-p;
             float d=length(delta);
-            float cosH=dot(delta,eye)/max(d,.00001);
+            float cosH=(dot(delta,eye)-.045*mm)/max(d,.00001);
             horizon=max(horizon,mix(cosH,-1.,smoothstep(.2*range,range,d)));
           }
           float h=n+clamp(signRay*acos(clamp(horizon,-1.,1.))-n,-1.57079633,1.57079633);
           total+=len*.25*(cn+2.*h*sn-cos(2.*h-n));
         }
       }
-      return clamp(total/3.,0.,1.);
+      return clamp(total/4.,0.,1.);
     }
     void main(){
       vec4 c=texture2D(currentImage,coord);
       if(ao>0. && texture2D(depthImage,coord).x<.999999){
         float occ=max(0.,.965-visibility(surface(coord)));
-        c.rgb*=1.-ao*.82*occ;
+        c.rgb*=1.-ao*vec3(.86,.95,1.03)*occ;
       }
       gl_FragColor=sampleIndex==0.?c:mix(texture2D(previousImage,coord),c,1./(1.+sampleIndex));
     }`});
@@ -511,18 +513,18 @@ function makeTargets(w,h){
   return {color,history,resolve,display,quad,uniforms};
 }
 const jitter=[[-.375,.125],[.375,-.125],[.125,.375],[-.125,-.375],[-.4375,-.3125],[.4375,.3125],[-.1875,.4375],[.1875,-.4375]];
-function refineView(epoch){
-  if(epoch!==settlePass.epoch||drag||stopMotion||!mesh?.visible||document.hidden||!view.clientWidth)return;
+function refineView(epoch,live=false){
+  if(epoch!==settlePass.epoch||(!live&&(drag||stopMotion))||!mesh?.visible||document.hidden||!view.clientWidth)return;
   const w=canvas.width,h=canvas.height;
   if(settlePass.targets?.color.width!==w||settlePass.targets?.color.height!==h)releaseTargets();
   const t=settlePass.targets??=makeTargets(w,h);
   const i=settlePass.count,limit=$("progressive").checked?2*(renderTier-2):1;
-  const cam=camera.clone(),offset=limit===1?[0,0]:jitter[i];
+  const cam=camera.clone(),offset=live||limit===1?[0,0]:jitter[i];
   cam.setViewOffset(w,h,offset[0],offset[1],w,h);
   const old=renderer.getRenderTarget(),auto=renderer.shadowMap.autoUpdate;
   try{
-    // Geometry and light are stationary. Reuse the last shadow map.
-    renderer.shadowMap.autoUpdate=false;
+    // Only idle accumulation can reuse the preceding shadow map.
+    renderer.shadowMap.autoUpdate=live;
     samplePhase.value=i;
     renderer.setRenderTarget(t.color);renderer.render(scene,cam);
     t.uniforms.invProj.value.copy(cam.projectionMatrixInverse);
@@ -536,14 +538,18 @@ function refineView(epoch){
   }finally{
     renderer.setRenderTarget(old);renderer.shadowMap.autoUpdate=auto;samplePhase.value=0;
   }
+  if(live)return;
   settlePass.count++;
   if(settlePass.count<limit)settlePass.frame=requestAnimationFrame(()=>refineView(epoch));
 }
+function supportsResolve(){
+  return renderTier>=4&&renderer.capabilities.isWebGL2&&mesh?.visible&&!mesh.userData.draft&&!mesh.userData.diff&&
+    !dragGhost&&!measuring&&!$("axis").selectedIndex&&!$("wire").checked&&
+    !$("ghost").checked&&!$("over").checked&&!document.hidden;
+}
 function queueRefinement(){
-  if(renderTier<4||!renderer.capabilities.isWebGL2||!mesh?.visible||mesh.userData.draft||mesh.userData.diff||
-    drag||dragGhost||stopMotion||measuring||$("axis").selectedIndex||$("wire").checked||
-    $("ghost").checked||$("over").checked||document.hidden)return;
-  if(!$("progressive").checked&&!+$("contactAO").value){releaseTargets();return;}
+  if(!supportsResolve()||drag||stopMotion)return;
+  if(!$("progressive").checked){if(!+$("contactAO").value)releaseTargets();return;}
   const epoch=settlePass.epoch;
   settlePass.timer=setTimeout(()=>{settlePass.frame=requestAnimationFrame(()=>refineView(epoch));},240);
 }
@@ -551,12 +557,12 @@ function studioAngle(){
   const degrees=+$("studioAngle").value,radians=degrees*Math.PI/180;
   $("angleValue").textContent=degrees+"°";
   const z=new V(0,0,1);
-  fill.position.set(-1,2,1.4).applyAxisAngle(z,radians);
+  fill.position.set(-1,.8,1.4).applyAxisAngle(z,radians);
   rimLight.position.set(1,1.6,1).applyAxisAngle(z,radians);
   studioSpin.value.setFromMatrix4(new T.Matrix4().makeRotationZ(-radians));
   if(!mesh||!box)return;
   const span=Math.max(.01,box.getSize(new V()).length());
-  key.position.copy(key.target.position).addScaledVector(new V(-1,-1,2).applyAxisAngle(z,radians),span);
+  key.position.copy(key.target.position).addScaledVector(new V(-1,-1,1.55).applyAxisAngle(z,radians),span);
   if(renderTier>=5&&mesh.material.userData.polishGeometry)lightEntry(mesh.geometry);
 }
 function draw() {
@@ -608,7 +614,9 @@ function draw() {
   hideInk();
   detailLayer();
   updateMark();
-  if(renderTier===0)rasterView(w,h);else renderer.render(scene, camera);
+  if(renderTier===0)rasterView(w,h);
+  else if(supportsResolve()&&+$("contactAO").value)refineView(settlePass.epoch,true);
+  else renderer.render(scene,camera);
   cr.render(cs, cc);
   queueRefinement();
 }
@@ -759,11 +767,12 @@ function studioLighting(){
   if(!renderer.capabilities.isWebGL2 || !renderer.extensions.has("EXT_color_buffer_float"))return null;
   const w=512,h=256,data=new Uint16Array(w*h*4);
   for(let y=0;y<h;y++){
-    const latitude=Math.PI*((y+.5)/h-.5),r=Math.cos(latitude),z=Math.sin(latitude);
+    // Three uses asin(Y) and atan(Z,X) for equirectangular textures.
+    const latitude=Math.PI*((y+.5)/h-.5),r=Math.cos(latitude),v=Math.sin(latitude);
     for(let x=0;x<w;x++){
-      const lon=2*Math.PI*((x+.5)/w-.5),u=r*Math.cos(lon),v=r*Math.sin(lon);
-      const panel=Math.pow(Math.max(0,-.52*u-.72*v+.46*z),20)*4.6;
-      const strip=Math.pow(Math.max(0,.82*u+.31*v+.48*z),54)*8.5;
+      const lon=2*Math.PI*((x+.5)/w-.5),u=r*Math.cos(lon),z=r*Math.sin(lon);
+      const panel=Math.pow(Math.max(0,-.477*u-.477*v+.739*z),18)*3.9;
+      const strip=Math.pow(Math.max(0,.47*u+.75*v+.47*z),54)*2.1;
       const base=.055+.11*Math.max(z,0);
       const offset=4*(y*w+x);
       data[offset]=T.DataUtils.toHalfFloat(base+panel+strip*.84);
@@ -781,15 +790,16 @@ function studioLighting(){
 
 // One continuous field per solid. Rasterise inward creases into a small
 // volume so the stain crosses triangle boundaries without diagonal seams.
-const creaseLines=new WeakMap(),patinaFields=new WeakMap();
+const toolBoundaries=new WeakMap(),creaseLines=new WeakMap(),patinaFields=new WeakMap();
 function patinaField(g){
   if(patinaFields.has(g))return patinaFields.get(g);
   const n=144,tiles=12,width=n*tiles,values=new Uint8Array(n*n*n*4);
   const size=g.boundingBox.getSize(new V()),scale=(n-2)/Math.max(.001,size.x,size.y,size.z);
   const low=g.boundingBox.min.clone().addScalar(-1/scale);
-  const lines=creaseLines.get(g),pos=g.attributes.position.array;
+  const creases=creaseLines.get(g),edges=toolBoundaries.get(g),proximity=new Uint8Array(n*n*n);
+  const pos=g.attributes.position.array;
   const a=new V(),b=new V();
-  for(let k=0;k<lines.length;k+=3){
+  for(const lines of [creases,edges])for(let k=0;k<lines.length;k+=3){
     a.fromArray(pos,lines[k]*3).sub(low).multiplyScalar(scale);
     b.fromArray(pos,lines[k+1]*3).sub(low).multiplyScalar(scale).sub(a);
     const steps=Math.max(1,Math.ceil(b.length()*1.5)),strength=lines[k+2];
@@ -802,6 +812,10 @@ function patinaField(g){
           for(let ix=Math.max(0,Math.ceil(x-3));ix<=Math.min(n-1,x+3);ix++){
             const falloff=1-(d2+(ix-x)**2)/9;
             const idx=4*(row+iy*width+ix);
+            if(lines===edges){
+              if(falloff>0)proximity[idx/4]=Math.max(proximity[idx/4],Math.round(255*falloff*falloff));
+              continue;
+            }
             // Store the vector from the nearest crease, including a one-cell
             // margin for interpolation. Alpha carries the stain density.
             const density=Math.round(strength*Math.max(0,falloff)**4);
@@ -818,9 +832,11 @@ function patinaField(g){
   }
   const map=new T.DataTexture(values,width,width,T.RGBAFormat);
   map.minFilter=map.magFilter=T.LinearFilter;map.needsUpdate=true;
-  const field={map,low,scale};
+  const edgeMap=new T.DataTexture(proximity,width,width,renderer.capabilities.isWebGL2?T.RedFormat:T.LuminanceFormat);
+  edgeMap.minFilter=edgeMap.magFilter=T.LinearFilter;edgeMap.needsUpdate=true;
+  const field={map,low,scale,edgeMap};
   patinaFields.set(g,field);
-  g.addEventListener("dispose",()=>{map.dispose();patinaFields.delete(g);});
+  g.addEventListener("dispose",()=>{map.dispose();edgeMap.dispose();patinaFields.delete(g);});
   return field;
 }
 const grainAmount={value:.65},bonePores={value:.58},boneFibres={value:.52},boneScatter={value:.55};
@@ -890,14 +906,14 @@ function polishedBone(shader){
     {depth:{texture:field.map},projection:new T.Matrix4(),span:1,dir:new V(0,0,1)};
   Object.assign(shader.uniforms,{strokeStrength,rimEntry:{value:entry.depth.texture},
     rimProjection:{value:entry.projection},rimSpan:{value:entry.span},rimAxis:{value:entry.dir},
-    stainAmount,stainMap:{value:field.map},
+    stainAmount,stainMap:{value:field.map},toolMap:{value:field.edgeMap},
     stainLow:{value:field.low},stainScale:{value:field.scale}});
-  shader.vertexShader="attribute float recess; varying float patchContact; varying vec3 cutNormal;\n"+shader.vertexShader.replace("#include <begin_vertex>",
-    "#include <begin_vertex>\ncutNormal=normal;patchContact=recess;");
+  shader.vertexShader="attribute float recess,patchWidth; varying float patchContact,workWidth; varying vec3 cutNormal;\n"+shader.vertexShader.replace("#include <begin_vertex>",
+    "#include <begin_vertex>\ncutNormal=normal;patchContact=recess;workWidth=patchWidth;");
   shader.fragmentShader=`
-    varying float patchContact;
+    varying float patchContact,workWidth;
     varying vec3 cutNormal;
-    uniform sampler2D stainMap;
+    uniform sampler2D stainMap,toolMap;
     uniform vec3 stainLow;
     uniform float stainScale,stainAmount,strokeStrength,rimSpan;
     uniform mat4 rimProjection;
@@ -943,6 +959,10 @@ function polishedBone(shader){
       }
       return depthCut;
     }
+    float toolSlice(vec2 xy,float layer){
+      vec2 tile=vec2(mod(layer,12.),floor(layer/12.));
+      return texture2D(toolMap,(144.*tile+xy+.5)/1728.).r;
+    }
     vec4 stainSlice(vec2 xy,float layer){
       vec2 tile=vec2(mod(layer,12.),floor(layer/12.));
       return texture2D(stainMap,(144.*tile+xy+.5)/1728.);
@@ -969,11 +989,23 @@ function polishedBone(shader){
       weights*=weights;weights*=weights;
       weights/=max(dot(weights,vec3(1.)),.001);
       vec3 toolP=fibresP+vec3(.32*growth,.4*grainBend,.65*marrow);
-      float scoop=0.;
-      if(weights.x>.001)scoop+=weights.x*gouges(toolP.yz/vec2(1.38,4.7),74.);
-      if(weights.y>.001)scoop+=weights.y*gouges(toolP.xz/vec2(1.56,5.3),123.);
-      if(weights.z>.001)scoop+=weights.z*gouges(toolP.xy/vec2(1.21,3.8),182.);
-      tool=strokeStrength*(scoop-.34)*(1.-smoothstep(.24,1.2,footprint));
+      float nearEdge=mix(toolSlice(loc.xy,layer),toolSlice(loc.xy,min(143.,layer+1.)),fract(loc.z));
+      float fine=max(1.-smoothstep(.75,5.5,workWidth),smoothstep(.015,.8,nearEdge));
+      // Crossfade two anchored sets of strokes. Scaling the coordinates by
+      // edge distance would stretch and repeat the marks near every corner.
+      float broadCut=0.,detailCut=0.;
+      if(fine<.999){
+        if(weights.x>.001)broadCut+=weights.x*gouges(toolP.yz/vec2(1.7,9.2),74.);
+        if(weights.y>.001)broadCut+=weights.y*gouges(toolP.xz/vec2(1.85,10.6),123.);
+        if(weights.z>.001)broadCut+=weights.z*gouges(toolP.xy/vec2(1.48,8.1),182.);
+      }
+      if(fine>.001&&footprint<.56){
+        if(weights.x>.001)detailCut+=weights.x*gouges(toolP.yz/vec2(.52,1.35),37.);
+        if(weights.y>.001)detailCut+=weights.y*gouges(toolP.xz/vec2(.57,1.65),98.);
+        if(weights.z>.001)detailCut+=weights.z*gouges(toolP.xy/vec2(.46,1.2),164.);
+      }
+      tool=strokeStrength*mix((broadCut-.34)*(1.-smoothstep(.28,1.2,footprint)),
+        .27*(detailCut-.34)*(1.-smoothstep(.1,.56,footprint)),fine);
       diffuseColor.rgb*=1.-tool*vec3(.065,.092,.13);
     }
     float relief=-tool*3.1+bundles`).replace("roughnessFactor=clamp(roughnessFactor+",
@@ -985,7 +1017,7 @@ function polishedBone(shader){
       if(backFace>.001 && boneScatter>0.){
         vec3 rimN=normalize(mat3(rimProjection)*cutNormal);
         vec3 transmissionRGB=rimTransmission(shadowPoint,rimN,samplePhase);
-        outgoingLight+=diffuseColor.rgb*transmissionRGB*vec3(.56,.46,.36)*
+        outgoingLight+=diffuseColor.rgb*transmissionRGB*vec3(.25,.20,.16)*
           boneScatter*backFace*(1.-.6*patina);
       }
       vec3 high=max(outgoingLight`)
@@ -1070,6 +1102,14 @@ function prepareBevel(g){
   const count=pos.length/3,dist=new Float32Array(pos.length),weights=new Int8Array(pos.length);
   // Group adjacent smooth triangles, retaining whether each patch actually
   // touches a concave edge. A convex rim separates the face from its sides.
+  // Share shading normals only through genuinely adjacent, shallow edges.
+  // Keep the triangle soup and STL coordinates intact.
+  const joins=new Uint32Array(count),boundaries=[];
+  for(let i=0;i<count;i++)joins[i]=i;
+  function cornerRoot(i){
+    while(joins[i]!==i){joins[i]=joins[joins[i]];i=joins[i];}
+    return i;
+  }
   const creases=[],parent=new Uint32Array(count/3),contact=new Uint8Array(count/3);
   for(let f=0;f<parent.length;f++)parent[f]=f;
   function root(f){
@@ -1095,12 +1135,20 @@ function prepareBevel(g){
       edges.delete(key);
       na.fromArray(norm,i*3);nb.fromArray(norm,other*3);
       const cosine=na.dot(nb);
+      if(cosine>.94){
+        const base=other-other%3;
+        for(const vertex of [u,v]){
+          const pair=ids[base]===ids[vertex]?base:ids[base+1]===ids[vertex]?base+1:base+2;
+          joins[cornerRoot(vertex)]=cornerRoot(pair);
+        }
+      }
       const left=root(i/3),right=root(Math.floor(other/3));
       if(cosine>.99){
         if(left!==right){parent[right]=left;contact[left]|=contact[right];}
         continue;
       }
       if(cosine<-.985)continue;
+      boundaries.push(u,v,other);
       a.fromArray(pos,u*3);b.fromArray(pos,v*3).sub(a).normalize();
       c.fromArray(pos,other*3).sub(a);
       const direction=Math.sign(-c.dot(na));
@@ -1118,6 +1166,36 @@ function prepareBevel(g){
       }
     }
   }
+  // Corner-angle weighting keeps long, skinny STL triangles from biasing
+  // highlights. Area / boundary length distinguishes lettering from panels.
+  const sums=new Float32Array(pos.length),areas=new Float64Array(count/3),perimeters=new Float64Array(count/3);
+  for(let i=0;i<count;i+=3){
+    for(let k=0;k<3;k++){
+      const index=i+k,j=index*3,r=cornerRoot(index)*3;
+      a.fromArray(pos,j);
+      b.fromArray(pos,3*(i+(k+1)%3)).sub(a);
+      c.fromArray(pos,3*(i+(k+2)%3)).sub(a);
+      const cross=na.crossVectors(b,c).length(),angle=Math.atan2(cross,b.dot(c));
+      if(k===0)areas[root(i/3)]+=cross*.5;
+      for(let d=0;d<3;d++)sums[r+d]+=norm[j+d]*angle;
+    }
+  }
+  for(let i=0;i<boundaries.length;i+=3){
+    const u=boundaries[i],v=boundaries[i+1],other=boundaries[i+2];
+    const length=a.fromArray(pos,3*u).distanceTo(b.fromArray(pos,3*v));
+    perimeters[root(Math.floor(u/3))]+=length;
+    perimeters[root(Math.floor(other/3))]+=length;
+  }
+  const widths=new Float32Array(count);
+  for(let i=0;i<count;i++){
+    const patch=root(Math.floor(i/3));
+    widths[i]=2*areas[patch]/Math.max(.0001,perimeters[patch]);
+    a.fromArray(sums,cornerRoot(i)*3);
+    if(a.lengthSq()>1e-10)a.normalize().toArray(norm,i*3);
+  }
+  g.attributes.normal.needsUpdate=true;
+  g.setAttribute("patchWidth",new T.BufferAttribute(widths,1));
+  toolBoundaries.set(g,new Uint32Array(boundaries));
   const recess=new Uint8Array(count);
   for(let i=0;i<count;i+=3)recess.fill(contact[root(i/3)],i,i+3);
   g.setAttribute("recess",new T.BufferAttribute(recess,1));
@@ -1165,7 +1243,7 @@ function style() {
   studioAngle();
   const polished=bone&&$("finish").selectedIndex>=4&&!mesh.userData.draft;
   strokeStrength.value=$("finish").selectedIndex===5 ? +$("carving").value/100 : 0;
-  if((bevel||polished)&&!mesh.geometry.attributes.edgeMM)prepareBevel(mesh.geometry);
+  if(renderTier>=3&&!mesh.userData.draft&&!mesh.userData.diff&&!mesh.geometry.attributes.edgeMM)prepareBevel(mesh.geometry);
   stainAmount.value=+$("patina").value/100;
   m.envMap=renderTier<3||m.vertexColors||$("wire").checked||$("ghost").checked?null:studioLighting();
   m.envMapIntensity=polished ? .62 : .46;
@@ -1202,7 +1280,12 @@ function style() {
     for (const line of dragGhost.children) line.material.clippingPlanes = m.clippingPlanes;
   }
   m.needsUpdate = true;
-  key.intensity = +$("light").value;
+  const power=+$("light").value;
+  key.intensity=power*1.22;
+  const support=Math.min(1,power/2.1);
+  fill.intensity=.32*support;
+  rimLight.intensity=.35*support;
+  m.envMapIntensity*=.35+.65*support;
   draw();
 }
 $("tools").oninput = () => { stopMotion?.(); style(); };
@@ -2018,7 +2101,7 @@ function display(buff, reset, added = null, draft = false) {
   const span = Math.max(.01,dims.length());
   key.shadow.normalBias=span*1.14/shadowSize;
   key.shadow.bias=-.46/shadowSize;
-  key.position.copy(center).addScaledVector(new V(-1, -1, 2), span);
+  key.position.copy(center).addScaledVector(new V(-1, -1, 1.55), span);
   key.target.position.copy(center);
   Object.assign(key.shadow.camera, {
     left: -.68*span,right:.68*span,top:.68*span,bottom:-.68*span,

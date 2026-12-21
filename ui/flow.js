@@ -106,34 +106,63 @@ function updateFit(){
  fit.classList.toggle("warn",!!over.length);
  fit.textContent=(over.length?Locale.translate("Too large on")+" "+over.join(", "):Locale.translate("Within build volume"))+" · "+printBounds.map(n=>+n.toFixed(2)).join(" × ")+" mm";
 }
-function choosePage(index){
- $("settings").dataset.preview=String(index>=2&&stageIndex===2);
+// Keep a single modal focus scope. Dock the actual viewport next to the
+// existing sheet so its canvas receives orbit, wheel and studio gestures.
+const viewHome=document.createComment("viewport home");
+let dockMotion;
+function dockPreview(active){
+ const dialog=$("settings");
+ dialog.dataset.preview=String(active);
+ if(active&&view.parentNode!==dialog){
+   view.before(viewHome);dialog.append(view);
+ }else if(!active&&viewHome.parentNode)viewHome.replaceWith(view);
+}
+function choosePage(index,animate=true){
+ const sheet=$("prefSheet"),before=sheet.getBoundingClientRect();
+ const preview=index>=2&&stageIndex>=2&&!!mesh?.visible;
+ const moved=preview!==($("settings").dataset.preview==="true");
+ dockMotion?.cancel();
+ dockPreview(preview);
  Array.from($("prefPages").children).forEach((el,i)=>el.hidden=i!==index);
  Array.from($("prefNav").children).forEach((el,i)=>el.setAttribute("aria-current",String(i===index)));
  $("prefPages").scrollTop=0;
  $("customVolume").hidden=$("defaultPrinter").value!=="custom"&&$("printer").value!=="custom";
  if(index===1)readSlicer(false);
+ if(moved&&animate&&!still.matches&&before.width){
+   const after=sheet.getBoundingClientRect();
+   const transform="translate("+(before.left-after.left)+"px,"+(before.top-after.top)+"px) scale("+
+      before.width/after.width+","+before.height/after.height+")";
+   dockMotion=sheet.animate([{transform},{transform:"none"}],{duration:285,easing:"cubic-bezier(.22,.75,.22,1)"});
+ }
+ if(moved)draw();
 }
 Array.from($("prefPages").children).forEach((el,i)=>{
  const b=add($("prefNav"),"button",el.querySelector("h3").textContent);
  b.onclick=()=>choosePage(i);
 });
 function openPrefs(index){
- $("settings").showModal();choosePage(index);
+ $("settings").showModal();choosePage(index,false);
 }
 $("settingsButton").onclick=()=>openPrefs(0);
 $("printSetup").onclick=()=>openPrefs(1);
 $("prefsClose").onclick=()=>$("settings").close();
-$("settings").onclose=()=>{cancelTests();saveEffectsNow();};
+$("settings").onclose=()=>{
+ dockMotion?.cancel();dockPreview(false);cancelTests();saveEffectsNow();draw();
+};
+const lastPrefInput=new WeakMap();
 $("settings").oninput=e=>{
  const id=e.target.id;
  if(!prefIds.includes(id))return;
+ lastPrefInput.set(e.target,e.target.type==="checkbox"?e.target.checked:e.target.value);
  if(coords.includes(id)&&(!e.target.value||!e.target.checkValidity()))return;
  if(id==="defaultPrinter"){$("printer").value=e.target.value;$("customVolume").hidden=e.target.value!=="custom";}
  if(id==="defaultSlicer"){$("sliceApp").value=e.target.value;readSlicer(false);}
  applyView();updateFit();if(stageIndex===3)printState();storeEffects();
 };
 $("settings").addEventListener("change",e=>{
+ const el=e.target;
+ if(prefIds.includes(el.id)&&lastPrefInput.get(el)!==(el.type==="checkbox"?el.checked:el.value))$("settings").oninput(e);
+ lastPrefInput.delete(el);
  if(coords.includes(e.target.id)){
    const el=e.target;
    if(!el.value||!el.checkValidity()){el.value=250;$("configStatus").textContent="Enter a build size from 1 to 10000 mm. Reset to 250 mm.";updateFit();storeEffects();}

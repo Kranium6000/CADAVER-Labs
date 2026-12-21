@@ -1,1 +1,1 @@
-Render quality now uses a single slider with seven fixed stops, a filled track and a round thumb. Drag, click or use the arrow keys. The first stop below Minimum still activates ASCII.
+Settings now docks next to an interactive viewport for Appearance and Motion. Rotate and zoom while editing. Contact shadows stay active during orbit. Smoother curved shading, directional studio lighting and geometry-aware carving improve the preview without changing exports.

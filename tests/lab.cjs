@@ -87,6 +87,16 @@ const fs=require("fs"), assert=require("node:assert/strict");
     }
     await p.locator("#prefNav button").nth(2).click();
     assert.equal(await p.inputValue("#finish"),"Bone");
+    await p.evaluate(()=>dockMotion?.finished);
+    assert(await p.evaluate(()=>$("settings").contains(canvas)&&view.getBoundingClientRect().right<=$("prefSheet").getBoundingClientRect().left+1));
+    const orbitStart=await p.evaluate(()=>yaw);
+    const viewport=await p.locator("#scene").boundingBox();
+    await p.mouse.move(viewport.x+viewport.width/2,viewport.y+viewport.height/2);
+    await p.mouse.down();await p.mouse.move(viewport.x+viewport.width/2+40,viewport.y+viewport.height/2);await p.mouse.up();
+    assert.notEqual(await p.evaluate(()=>yaw),orbitStart);
+    await p.selectOption("#finish","Satin");
+    assert.equal(await p.evaluate(()=>mesh.material.roughness),.38);
+    await p.selectOption("#finish","Bone");
     await p.evaluate(()=>{
       const floorShader={uniforms:T.ShaderLib.shadow.uniforms,fragmentShader:T.ShaderLib.shadow.fragmentShader};
       softenShadow(floorShader);
@@ -129,6 +139,15 @@ const fs=require("fs"), assert=require("node:assert/strict");
         if(tilt.slice(j,j+3).filter(x=>x===127).length!==2)throw Error("Box edge or coplanar diagonal error");
       }
       if(before.some((v,i)=>sample.attributes.position.array[i]!==v))throw Error("Geometry changed");
+      if(sample.attributes.normal.array.some(x=>x!==0&&Math.abs(x)!==1))throw Error("Sharp cube rounded");
+      const cylinder=new T.CylinderGeometry(8,8,12,32,1,true).toNonIndexed();
+      for(const [i,x] of cylinder.attributes.position.array.entries())if(Math.abs(x)<1e-9)cylinder.attributes.position.array[i]=0;
+      cylinder.computeVertexNormals();prepareBevel(cylinder);
+      const n=cylinder.attributes.normal,p=cylinder.attributes.position;
+      for(let j=0;j<n.count;j++){
+        if((p.getX(j)*n.getX(j)+p.getZ(j)*n.getZ(j))/8<.9999)throw Error("Facet band on cylinder");
+      }
+      cylinder.dispose();
       sample.dispose();
       // Floor + inside wall share an inward crease. Nearby detached
       // triangles must remain clean even inside the volume filter radius.
@@ -149,6 +168,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await p.uncheck("#softShadows");await p.check("#softShadows");
     await p.screenshot({path:"Settings.png"});
     await p.click("#prefsClose");
+    await p.waitForFunction(()=>view.parentElement.tagName==="MAIN");
     assert.match(await p.textContent("#steps"),/Brief/);
     await p.evaluate(async()=>{
       const next=await api("render",{params:{height:50}});
@@ -215,6 +235,8 @@ const fs=require("fs"), assert=require("node:assert/strict");
       if($("patinaRow").hidden||stainAmount.value!==0||mesh.material.onBeforeCompile!==polishedBone)
         throw Error("Polished bone without bevel");
       const g=mesh.geometry,field=patinaField(g);
+      if(!field.edgeMap.image.data.some(x=>x>200)||!g.attributes.patchWidth.array.some(x=>x<1.5)||
+        !g.attributes.patchWidth.array.some(x=>x>6))throw Error("Missing geometry-dependent stroke field");
       if(!field.map.image.data.some((x,i)=>i%4===3&&x>100))throw Error("Missing tray recesses");
       $("bevel").value=.12;$("patina").value=58;applyView();
       if(preferences().finish!=="Polished bone"||preferences().patina!=="58"||
@@ -280,7 +302,10 @@ const fs=require("fs"), assert=require("node:assert/strict");
     const directView=await p.locator("#view").screenshot();
     await p.evaluate(()=>{
       $("contactAO").value=64;$("progressive").checked=true;applyView();
-      const last=settlePass.epoch;draw();refineView(last);
+      const last=settlePass.epoch;
+      drag={id:-1};draw();drag=null;
+      if(settlePass.targets?.uniforms.ao.value!==.64||settlePass.count!==0)throw Error("AO missing during orbit");
+      draw();refineView(last);
       if(settlePass.count)throw Error("Old sample used after camera changed");
     });
     await p.waitForFunction(()=>settlePass.count===8,null,{timeout:180000});
