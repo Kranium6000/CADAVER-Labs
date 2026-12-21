@@ -563,12 +563,26 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
 #prefPages h3{margin:6px 0 18px;font-size:19px}
 #prefPages .row,.setting{padding:10px 0;border-bottom:1px solid #353538;flex-wrap:wrap}
 #appearance .row{justify-content:space-between}
-#qualityPanel{padding:14px 16px 12px;border:1px solid #494343;background:#212123;border-radius:9px}
+#qualityPanel{container-type:inline-size;padding:14px 16px 12px;border:1px solid #494343;background:#212123;border-radius:9px}
 #qualityPanel label{display:flex;justify-content:space-between;align-items:center;font-weight:600}
 #qualityValue{color:#ffad98;font-size:15px}
 #qualityPanel.corrupt #qualityValue{font-family:monospace;letter-spacing:1px;text-shadow:-1px 1px #e53320,1px -1px #589e9b}
-#qualityPanel input{display:block;width:100%;margin:12px 0 7px;accent-color:#ed5039;cursor:pointer}
+/* The native thumb and the visible stops share the same width, so their
+   centres coincide at every panel width. Keep native drag and key handling. */
+#qualityTrack{position:relative;margin:7px 0 0;--stop:clamp(16px,12cqi,26px)}
+#qualityStops{display:flex;justify-content:space-between;align-items:center;height:40px;pointer-events:none}
+#qualityStops span{box-sizing:border-box;flex:0 0 var(--stop);height:26px;display:grid;place-items:center;
+  border:1px solid #625b57;border-radius:6px;color:#c9bfba;background:#2c2b2d;font:600 13px/1 "Segoe UI",sans-serif}
+#qualityStops span:first-child{border-style:dashed;font-family:monospace}
+#qualityStops .passed{background:#452622;border-color:#945148;color:#ffc1ab}
+#qualityStops .active{background:#b93326;color:white;border:2px solid #ff9783;box-shadow:0 0 0 2px #211d1c,0 0 0 3px #a24537}
+#qualityPanel #quality{appearance:none;display:block;position:absolute;inset:0;box-sizing:border-box;
+  width:100%;height:100%;padding:0;border:0;margin:0;background:transparent;cursor:pointer}
+#quality::-webkit-slider-runnable-track{background:transparent;height:100%}
+#quality::-webkit-slider-thumb{appearance:none;width:var(--stop);height:40px;background:transparent}
+#quality::-moz-range-thumb{width:var(--stop);height:40px;background:transparent;border:none}
 #qualityPanel .scale{display:flex;justify-content:space-between;color:#bbafaa;font-size:11px}
+#qualityPanel .scale span:first-child{margin-left:calc((100% - clamp(16px,12cqi,26px))/6)}
 #qualityNote{display:block;color:#d4c8be;font-size:13px;line-height:1.4;margin-top:8px}
 #prefPages .setting:has(input:disabled),#appearance .row:has(:disabled){opacity:.58}
 #appearance #grid{order:1}
@@ -659,8 +673,11 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
       <section hidden><h3>Appearance</h3>
       <div id="qualityPanel">
         <label for="quality">Render quality <output id="qualityValue" aria-hidden="true">Ultra</output></label>
-        <input id="quality" type="range" min="0" max="6" step="1" value="6" aria-describedby="qualityNote">
-        <div class="scale" aria-hidden="true"><span>???</span><span>Ultra</span></div>
+        <div id="qualityTrack">
+          <div id="qualityStops" aria-hidden="true"><span>?</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span class="active">6</span></div>
+          <input id="quality" type="range" min="0" max="6" step="1" value="6" aria-describedby="qualityNote">
+        </div>
+        <div class="scale" aria-hidden="true"><span>Minimum</span><span>Ultra</span></div>
         <small id="qualityNote"></small>
       </div>
       <div id="appearance"></div>

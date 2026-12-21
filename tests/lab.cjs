@@ -310,7 +310,26 @@ const fs=require("fs"), assert=require("node:assert/strict");
     assert.notDeepEqual(await pose(),initialPose);
     assert(!rasterViewShot.equals(await p.locator("#view").screenshot()));
     await p.evaluate(()=>openPrefs(2));
+    const stops=p.locator("#qualityStops span"),quality=p.locator("#quality");
+    assert.equal(await stops.count(),7);
+    async function checkStop(n){
+      assert.equal(await quality.inputValue(),String(n));
+      assert.equal(await p.locator("#qualityStops .active").innerText(),n?String(n):"?");
+      assert.equal(await p.evaluate(()=>renderTier),n);
+    }
+    await checkStop(0);
+    const centers=await stops.evaluateAll(items=>items.map(el=>{
+      const r=el.getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2];
+    }));
+    await p.mouse.click(...centers[2]);await checkStop(2);
+    await quality.press("ArrowLeft");await checkStop(1);
+    await quality.press("ArrowLeft");await checkStop(0);
+    await p.mouse.move(...centers[0]);await p.mouse.down();
+    await p.mouse.move(...centers[1]);await checkStop(1);
+    await p.mouse.move(...centers[3]);await p.mouse.up();await checkStop(3);
+    await quality.press("ArrowRight");await checkStop(4);
     await p.screenshot({path:"Settings.png"});
+    await p.mouse.click(...centers[6]);await checkStop(6);
     await p.click("#prefsClose");
     await p.evaluate(()=>{
       $("quality").value=6;applyView();

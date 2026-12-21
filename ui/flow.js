@@ -59,6 +59,10 @@ function applyQuality(){
    renderTier=tier;
  }
  const [name,description]=levels[tier];
+ Array.from($("qualityStops").children).forEach((stop,i)=>{
+   stop.classList.toggle("active",i===tier);
+   stop.classList.toggle("passed",i>0&&i<tier);
+ });
  $("qualityValue").textContent=tier?name:"%#@!/[?]$";
  $("quality").setAttribute("aria-valuetext",Locale.translate(name));
  $("qualityNote").textContent=description;
