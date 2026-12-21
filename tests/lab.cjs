@@ -467,28 +467,47 @@ const fs=require("fs"), assert=require("node:assert/strict");
       if(image===unoccluded)throw Error("Missing step contact shadows");
       const attr=mesh.geometry.attributes;
       if(!bevelFields.has(mesh.geometry)||!attr.rimStart.array.some(v=>v>0))throw Error("Missing step bevel");
-      // Fixed studio sweep on both sides, with the three lighting
-      // contributions separated for visual regression inspection.
-      const views=[image,unoccluded];
+      // Flat, untextured wall. Compare neighbouring 8px tile means to
+      // reject pixel dither but catch low-contrast periodic shadow ramps.
+      const views=[image,unoccluded],scores=[];
       $("finish").value="Polished bone";$("bevel").value=.12;
       $("grain").value=0;$("scattering").value=90;$("grid").checked=false;
       zoom=1.98;pitch=.21;ortho=true;
+      const gl=renderer.getContext();
+      function bandScore(){
+        const rgba=new Uint8Array(640*440*4);
+        gl.readPixels(242,gl.drawingBufferHeight-600,640,440,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
+        let energy=0;
+        for(let y=0;y<440;y+=8){
+          let prev=0;
+          for(let x=0;x<640;x+=8){
+            let sum=0;
+            for(let j=0;j<8;j++)for(let k=0;k<8;k++){
+              const i=4*((y+j)*640+x+k);
+              sum+=rgba[i]+rgba[i+1]+rgba[i+2];
+            }
+            if(x)energy+=((sum-prev)/192)**2;
+            prev=sum;
+          }
+        }
+        return Math.sqrt(energy/(55*79));
+      }
       for(const back of [false,true]){
         yaw=back?Math.PI:0;target.set(18,back?26:0,26);
-        for(const angle of [121,122,133,134,136,137]){
+        for(const angle of [133,134,135,136,137]){
           $("studioAngle").value=angle;applyView();
-          views.push(renderer.domElement.toDataURL());
+          const rms=bandScore();
+          scores.push([back,angle,rms]);
+          if(angle===133||angle===134)views.push(renderer.domElement.toDataURL());
         }
       }
-      yaw=0;target.set(18,0,26);$("studioAngle").value=134;
-      $("softShadows").checked=false;applyView();views.push(renderer.domElement.toDataURL());
-      $("scattering").value=0;applyView();views.push(renderer.domElement.toDataURL());
-      $("softShadows").checked=true;applyView();views.push(renderer.domElement.toDataURL());
-      $("finish").value="Matte";applyView();views.push(renderer.domElement.toDataURL());
+      console.log("Grazing shadows "+JSON.stringify(scores));
+      if(scores.some(([,angle,rms])=>!(rms<.19)))throw Error("Shadow bands "+JSON.stringify(scores));
+      ortho=false;
       return views.map(x=>x.split(",")[1]);
     },fs.readFileSync("rim.stl").toString("base64"));
     const review=await browser.newPage();
-    await review.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*21})));
+    await review.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*9})));
     await review.setContent('<style>body{margin:0}img{display:block}</style>'+
       [directView,stillView,rasterViewShot,...fixture.map(f=>Buffer.from(f,"base64"))].map(b=>'<img src="data:image/png;base64,'+b.toString("base64")+'">').join(""));
     await review.locator("body").screenshot({path:"Bone.png"});

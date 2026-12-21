@@ -130,8 +130,22 @@ const shadowKernel=T.ShaderChunk.shadowmap_pars_fragment.replace(
     // against the centre depth produces stripes even on a flat sloping face.
     vec3 receiver=vec3(sampleCell,shadowCoord.z);
     vec3 plane=cross(dFdx(receiver),dFdy(receiver));
-    vec2 depthSlope=-plane.xy*sign(plane.z)/max(abs(plane.z),1e-8);
-    depthSlope*=min(1.,.002/max(length(depthSlope),1e-8));
+    // Recover signed incidence from the projected receiver. The key's
+    // orthographic width and depth span are 1.36 and 2.30 model diagonals.
+    // A clamped slope makes every shadow texel draw a stripe at grazing angles.
+    float unitDepth=(1.36/2.30)/shadowMapSize.x;
+    float incidence=plane.z/max(length(vec3(plane.xy/unitDepth,plane.z)),1.e-18);
+    float facing=incidence;
+    #if defined(STANDARD) && !defined(FLAT_SHADED) && NUM_DIR_LIGHT_SHADOWS > 0
+      // Only the key casts shadows. Keep the terminator smooth across
+      // cylindrical facets, independent of the procedural pore normals.
+      facing=dot(normalize(vNormal),directionalLights[0].direction)*(gl_FrontFacing?1.:-1.);
+    #endif
+    float coverage=smoothstep(-.075,.075,facing);
+    // Behind the receiver, a tap samples the opposite wall. At tangency
+    // the footprint is singular. Use the angular coverage in both cases.
+    if(incidence<=.008||coverage<=0.)return coverage;
+    vec2 depthSlope=-plane.xy/plane.z;
     // Estimate blocker separation in the directional light's depth range.
     // Contacts retain the smooth texel kernel. Distant shadows spread out.
     float gapSum=0.,blockers=0.;
@@ -169,6 +183,7 @@ const shadowKernel=T.ShaderChunk.shadowmap_pars_fragment.replace(
       }
     }
     shadow/=max(sumWeight,0.001);
+    shadow=coverage*mix(1.,shadow,smoothstep(.008,.028,incidence));
   #elif defined( SHADOWMAP_TYPE_PCF_SOFT )`);
 function softenShadow(shader){
   Object.assign(shader.uniforms,{samplePhase,studioSpin});

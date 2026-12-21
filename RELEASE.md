@@ -1,1 +1,1 @@
-Smooth contact shadows along raised walls with spatially distributed samples and depth-aware filtering. Includes surface-based visual bevels for rounded steps and cutouts. Preview only.
+Remove diagonal and crossing shadow bands at grazing studio angles. Correct receiver-plane depth per tap and use a smooth light transition at tangency. Preview only.
