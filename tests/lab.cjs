@@ -223,15 +223,28 @@ const fs=require("fs"), assert=require("node:assert/strict");
         throw Error("Missing studio reflection");
       if(before.some((v,i)=>pos[i]!==v))throw Error("Polish modified positions");
     });
+    assert.deepEqual(errors,[]);
     const polishedView=await p.locator("#view").screenshot();
     assert(!plainView.equals(polishedView));
     await p.evaluate(()=>{
+      // Compare only the WebGL framebuffer at the same camera pose, without
+      // DOM overlays, focus, transitions or PNG encoder differences.
+      const gl=renderer.getContext();
+      function readView(){
+        const w=gl.drawingBufferWidth,h=gl.drawingBufferHeight;
+        const pixels=new Uint8Array(w*h*4);
+        draw();
+        gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,pixels);
+        return pixels;
+      }
+      const baseline=readView();
       $("finish").value="Carved bone";$("carving").value=0;applyView();
+      const zero=readView();
+      const changed=zero.reduce((n,x,i)=>n+(x!==baseline[i]),0);
+      if(changed)throw Error("Zero carving changed "+changed+" channels out of "+baseline.length);
       if($("carvingRow").hidden||strokeStrength.value!==0||preferences().carving!=="0")
         throw Error("Carving zero");
     });
-    const smoothView=await p.locator("#view").screenshot();
-    assert(smoothView.equals(polishedView),"Zero carving differs from polished bone");
     await p.evaluate(()=>{
       const pos=mesh.geometry.attributes.position.array,before=pos.slice();
       $("carving").value=50;applyView();
@@ -239,7 +252,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
       if(before.some((v,i)=>pos[i]!==v))throw Error("Carving modified positions");
     });
     const carvedView=await p.locator("#view").screenshot();
-    assert(!smoothView.equals(carvedView),"Carving has no visible effect");
+    assert(!polishedView.equals(carvedView),"Carving has no visible effect");
     const comparison=await browser.newPage();
     await comparison.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*2})));
     await comparison.setContent('<style>body{margin:0}img{display:block}</style>'+
