@@ -434,6 +434,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await p.screenshot({path:"Settings.png"});
     await p.mouse.click(...centers[6]);await checkStop(6);
     await p.click("#prefsClose");
+    await p.waitForFunction(()=>view.parentElement.tagName==="MAIN"&&view.clientWidth>0);
     await p.evaluate(()=>{
       $("quality").value=6;applyView();
       if(rasterPass||!mesh.material.isMeshStandardMaterial||!boneScatter.value)throw Error("Ultra not restored");
