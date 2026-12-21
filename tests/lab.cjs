@@ -467,10 +467,28 @@ const fs=require("fs"), assert=require("node:assert/strict");
       if(image===unoccluded)throw Error("Missing step contact shadows");
       const attr=mesh.geometry.attributes;
       if(!bevelFields.has(mesh.geometry)||!attr.rimStart.array.some(v=>v>0))throw Error("Missing step bevel");
-      return [image,unoccluded].map(x=>x.split(",")[1]);
+      // Fixed studio sweep on both sides, with the three lighting
+      // contributions separated for visual regression inspection.
+      const views=[image,unoccluded];
+      $("finish").value="Polished bone";$("bevel").value=.12;
+      $("grain").value=0;$("scattering").value=90;$("grid").checked=false;
+      zoom=1.98;pitch=.21;ortho=true;
+      for(const back of [false,true]){
+        yaw=back?Math.PI:0;target.set(18,back?26:0,26);
+        for(const angle of [0,30,65,112,150,180]){
+          $("studioAngle").value=angle;applyView();
+          views.push(renderer.domElement.toDataURL());
+        }
+      }
+      yaw=0;target.set(18,0,26);$("studioAngle").value=112;
+      $("softShadows").checked=false;applyView();views.push(renderer.domElement.toDataURL());
+      $("scattering").value=0;applyView();views.push(renderer.domElement.toDataURL());
+      $("softShadows").checked=true;applyView();views.push(renderer.domElement.toDataURL());
+      $("finish").value="Matte";applyView();views.push(renderer.domElement.toDataURL());
+      return views.map(x=>x.split(",")[1]);
     },fs.readFileSync("rim.stl").toString("base64"));
     const review=await browser.newPage();
-    await review.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*5})));
+    await review.setViewportSize(await p.locator("#view").evaluate(el=>({width:el.clientWidth,height:el.clientHeight*21})));
     await review.setContent('<style>body{margin:0}img{display:block}</style>'+
       [directView,stillView,rasterViewShot,...fixture.map(f=>Buffer.from(f,"base64"))].map(b=>'<img src="data:image/png;base64,'+b.toString("base64")+'">').join(""));
     await review.locator("body").screenshot({path:"Bone.png"});
