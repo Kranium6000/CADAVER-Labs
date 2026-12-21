@@ -35,6 +35,7 @@ class Updates {
     Release next;
     bool running, ready;
     string status = "";
+    int percent=-1;
     public static long Rank(string tag) {
         var m=Regex.Match(tag??"", @"^v(\d{1,4})\.(\d{1,4})\.(\d{1,4})(?:-(alpha|beta|rc)\.(\d{1,3}))?$");
         if (!m.Success) return -1;
@@ -85,12 +86,12 @@ class Updates {
     bool restarting;
     void Send() {
         if(form.IsDisposed) return;
-        web.PostWebMessageAsJson(json.Serialize(new {version,prefs,running,status,ready,
+        web.PostWebMessageAsJson(json.Serialize(new {version,prefs,running,status,ready,percent,
             tag=next==null?"":next.tag_name,notes=next==null?"":next.body}));
     }
     async Task Check(bool manual) {
         if(running) return;
-        running=true; status="Checking GitHub…"; Send();
+        running=true; percent=-1; status="Checking GitHub…"; Send();
         try {
             var raw=await http.GetStringAsync("https://api.github.com/repos/"+Repo+"/releases?per_page=100");
             var candidate=Choose(json.Deserialize<Release[]>(raw),version,prefs.experimental);
@@ -104,7 +105,7 @@ class Updates {
         finally {running=false;Send();}
     }
     async Task Download() {
-        ready=false;
+        ready=false; percent=-1;
         var expected=Digest(next);
         var url="https://github.com/"+Repo+"/releases/download/"+next.tag_name+"/";
         status="Checking checksum…"; Send();
@@ -112,7 +113,7 @@ class Updates {
         if(sum!=expected+"  "+Setup) throw new InvalidDataException("Release checksum mismatch.");
         Directory.CreateDirectory(folder);
         var file=Path.Combine(folder,Setup);
-        status="Downloading…"; Send();
+        status="Downloading…"; percent=0; Send();
         using(var response=await http.GetAsync(url+Setup,HttpCompletionOption.ResponseHeadersRead)) {
             response.EnsureSuccessStatusCode();
             var length=next.assets.Single(a=>a.name==Setup).size;
@@ -123,11 +124,12 @@ class Updates {
                     if(output.Position+count>length) throw new InvalidDataException("Unexpected file size.");
                     await output.WriteAsync(buf,0,count);
                     int pct=(int)(output.Position*100/length);
-                    if(pct!=prev) {status="Downloading "+pct+"%"; Send(); prev=pct;}
+                    if(pct!=prev) {percent=pct; status="Downloading "+pct+"%"; Send(); prev=pct;}
                 }
                 if(output.Position!=length) throw new InvalidDataException("Incomplete download.");
             }
         }
+        percent=-1; status="Verifying installer…"; Send();
         var actual=await Task.Run(()=>{using(var input=File.OpenRead(file)) return Hash(input);});
         if(actual!=expected) {File.Delete(file); throw new InvalidDataException("Installer checksum mismatch.");}
         ready=true; status="Downloaded and verified";
@@ -147,7 +149,7 @@ class Updates {
                 try {
                     string path=p.MainModule.FileName;
                     if(SameInstallation(path,AppDomain.CurrentDomain.BaseDirectory) && !p.HasExited)
-                        found=Path.GetFileName(path)+" (PID "+p.Id+")";
+                        found=(String.Equals(name,"Window",StringComparison.OrdinalIgnoreCase)?"CADAVER Labs window":"CADAVER Labs backend")+" (PID "+p.Id+")";
                 } catch(InvalidOperationException) {
                     // Process exited while enumerating.
                 } catch(System.ComponentModel.Win32Exception) {
@@ -158,7 +160,7 @@ class Updates {
         return found;
     }
     async Task Install() {
-        running=true; Send();
+        running=true; percent=-1; status=ready?"Preparing restart…":"Preparing update…"; Send();
         try {
             if(!ready) await Download();
             if(form.IsDisposed) return;
@@ -169,6 +171,7 @@ class Updates {
                 other=OtherInstance();
                 if(other!=null)throw new Exception("Another CADAVER Labs instance is running · "+other+". Close that instance, keep this window open and retry.");
             }
+            status="Restarting CADAVER Labs…"; Send();
             string helper=Path.Combine(folder,"Restart.exe");
             File.Copy(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"Restart.exe"),helper,true);
             var result=await web.ExecuteScriptAsync("window.cadaverCheckpoint || ''");

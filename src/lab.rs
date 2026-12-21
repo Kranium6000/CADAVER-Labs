@@ -1,7 +1,75 @@
 use super::*;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child,Stdio};
-use std::sync::mpsc::{channel,Receiver};
+use std::sync::mpsc::{channel,Receiver,RecvTimeoutError};
+use std::sync::{Arc,Mutex,OnceLock};
+use std::collections::HashMap;
+
+// A request is scoped to the local window and ID. Cancellation and the
+// commit boundary share one lock, so a saved result is never reported as cancelled.
+#[derive(Clone,Copy,Debug,PartialEq,Eq)]
+enum Phase { Connecting, Preparing, Waiting, Receiving, Saving, Cancelled }
+type Job=Arc<Mutex<Phase>>;
+type Jobs=Mutex<HashMap<(String,String),Job>>;
+static JOBS:OnceLock<Jobs>=OnceLock::new();
+fn jobs()->&'static Jobs{JOBS.get_or_init(||Mutex::new(HashMap::new()))}
+fn phase(job:Option<&Job>,next:Phase)->Result<()>{
+    if let Some(job)=job{
+        let mut current=job.lock().unwrap();
+        if *current==Phase::Cancelled{return Err("Request cancelled. Your draft is unchanged.".into());}
+        *current=next;
+    }
+    Ok(())
+}
+fn check_cancel(job:Option<&Job>)->Result<()>{
+    if job.is_some_and(|j|*j.lock().unwrap()==Phase::Cancelled){
+        return Err("Request cancelled. Your draft is unchanged.".into());
+    }
+    Ok(())
+}
+fn cancel(job:&Job)->bool{
+    let mut current=job.lock().unwrap();
+    if *current==Phase::Saving{return false;}
+    *current=Phase::Cancelled;
+    true
+}
+pub(super) fn tracked(path:PathBuf,route:&str,v:Value,window:String)->Result<Vec<u8>>{
+    let id=v["requestId"].as_str().unwrap_or("").to_owned();
+    if id.len()!=36 || !id.bytes().all(|c|c.is_ascii_hexdigit()||c==b'-'){
+        if matches!(route,"lab-job"|"lab-cancel"){return Err("Invalid request ID".into());}
+        return run(path,route,v);
+    }
+    let key=(window,id);
+    if route=="lab-job"||route=="lab-cancel"{
+        let job=jobs().lock().unwrap().get(&key).cloned();
+        let data=if let Some(job)=job{
+            let accepted=route=="lab-cancel"&&cancel(&job);
+            let name=format!("{:?}",*job.lock().unwrap()).to_lowercase();
+            json!({"active":true,"phase":name,"cancelled":accepted})
+        }else{json!({"active":false,"cancelled":false})};
+        return Ok(serde_json::to_vec(&data)?);
+    }
+    if !matches!(route,"lab-send"|"lab-analyze"|"lab-brief"){return run(path,route,v);}
+    let job=Arc::new(Mutex::new(Phase::Connecting));
+    {
+        let mut list=jobs().lock().unwrap();
+        if list.contains_key(&key){return Err("Request is already running".into());}
+        list.insert(key.clone(),job.clone());
+    }
+    let result=run_impl(path,route,v,Some(&job));
+    jobs().lock().unwrap().remove(&key);
+    result
+}
+#[test]
+fn cancel_boundary(){
+    let job=Arc::new(Mutex::new(Phase::Waiting));
+    assert!(cancel(&job));
+    assert!(phase(Some(&job),Phase::Saving).is_err());
+    let job=Arc::new(Mutex::new(Phase::Receiving));
+    phase(Some(&job),Phase::Saving).unwrap();
+    assert!(!cancel(&job));
+    assert_eq!(*job.lock().unwrap(),Phase::Saving);
+}
 
 fn root()->PathBuf { effects_path().parent().unwrap().join("Lab") }
 fn cli()-> Result<Command> {
@@ -14,12 +82,13 @@ fn cli()-> Result<Command> {
         .env_remove("CODEX_API_KEY").env_remove("OPENAI_BASE_URL");
     Ok(c)
 }
-struct ServerProcess { child:Child, rx:Receiver<Value>, until: Instant }
+struct ServerProcess { child:Child, rx:Receiver<Value>, until: Instant, job:Option<Job> }
 impl Drop for ServerProcess {
-    fn drop(&mut self){ self.child.stdin.take(); let _=self.child.kill();let _=self.child.wait(); }
+    fn drop(&mut self){ self.child.stdin.take();super::stop_child(&mut self.child); }
 }
 impl ServerProcess {
-    fn start()->Result<Self>{
+    fn start(job:Option<&Job>)->Result<Self>{
+        check_cancel(job)?;
         let mut child=cli()?.arg("app-server").stdin(Stdio::piped()).stdout(Stdio::piped())
             .stderr(Stdio::null()).spawn()?;
         let (tx,rx)=channel();
@@ -31,7 +100,7 @@ impl ServerProcess {
                 }
             }
         });
-        let mut s=Self{child,rx,until:Instant::now()+Duration::from_secs(240)};
+        let mut s=Self{child,rx,until:Instant::now()+Duration::from_secs(15),job:job.cloned()};
         s.call(1,"initialize",json!({"clientInfo":{"name":"cadaver_lab","title":"CADAVER LABS","version":"0.1.0"}}))?;
         s.send(json!({"method":"initialized"}))?;
         Ok(s)
@@ -43,8 +112,16 @@ impl ServerProcess {
         Ok(())
     }
     fn recv(&mut self)->Result<Value>{
-        let v=self.rx.recv_timeout(self.until.saturating_duration_since(Instant::now()))
-            .map_err(|_|"Codex disconnected or timed out")?;
+        let v=loop{
+            check_cancel(self.job.as_ref())?;
+            let left=self.until.saturating_duration_since(Instant::now());
+            if left.is_zero(){return Err("Codex timed out. Your draft is unchanged. Try again.".into());}
+            match self.rx.recv_timeout(left.min(Duration::from_millis(200))){
+                Ok(v)=>break v,
+                Err(RecvTimeoutError::Timeout)=>continue,
+                Err(RecvTimeoutError::Disconnected)=>return Err("Codex disconnected. Your draft is unchanged. Reconnect and try again.".into()),
+            }
+        };
         if v.get("method").is_some() && v.get("id").is_some() {
             return Err("Lab does not allow tool approvals".into());
         }
@@ -64,6 +141,8 @@ impl ServerProcess {
         Ok(self.call(2,"account/read",json!({"refreshToken":false}))?["account"]["type"]=="chatgpt")
     }
     fn generate(&mut self,thread:&Value,v:&Value,dir:&std::path::Path,brief:bool,review:bool)->Result<Value>{
+        self.until=Instant::now()+Duration::from_secs(240);
+        phase(self.job.as_ref(),Phase::Preparing)?;
         let mut input=vec![json!({"type":"text","text":v.to_string()})];
         let mut size=0;
         if let Some(ids)=v["photos"].as_array(){
@@ -101,6 +180,7 @@ impl ServerProcess {
         let t=self.call(3,method,opts)?;
         let tid=t["thread"]["id"].as_str().ok_or("Missing Codex thread")?;
         let schema=if review{json!({"type":"object","properties":{"note":{"type":"string"},"details":{"type": "array", "items": {"type": "object", "properties": {"label": {"type": "string"}, "value": {"type": "string"}, "source": {"type": "string"}, "kind": {"type": "string", "enum": ["measured", "target", "estimated", "assumption"]}}, "required": ["label", "value", "source", "kind"], "additionalProperties": false}},"questions":{"type":"array","items":{"type":"object","properties":{"label":{"type":"string"},"options":{"type":"array","items":{"type":"string"}}},"required":["label","options"],"additionalProperties":false}}},"required":["note","questions","details"],"additionalProperties":false})}else if brief{json!({"type":"object","properties":{"note":{"type":"string"}},"required":["note"],"additionalProperties":false})}else{json!({"type":"object","properties":{"note":{"type":"string"},"code":{"type":"string"}},"required":["note","code"],"additionalProperties":false})};
+        phase(self.job.as_ref(),Phase::Waiting)?;
         let turn=self.call(4,"turn/start",json!({"threadId":tid,"input":input,"outputSchema":schema}))?;
         let id=turn["turn"]["id"].as_str().ok_or("Missing turn ID")?;
         let mut text=String::new();
@@ -110,7 +190,10 @@ impl ServerProcess {
             if p["threadId"]!=tid { continue; }
             match msg["method"].as_str() {
                 Some("item/completed") if p["turnId"]==id && p["item"]["type"]=="agentMessage" =>
-                    text=p["item"]["text"].as_str().unwrap_or("").to_string(),
+                    {
+                        text=p["item"]["text"].as_str().unwrap_or("").to_string();
+                        phase(self.job.as_ref(),Phase::Receiving)?;
+                    },
                 Some("turn/completed") if p["turn"]["id"]==id => {
                     if p["turn"]["status"]!="completed" {
                         return Err(p["turn"]["error"]["message"].as_str().unwrap_or("Generation failed").to_owned().into());
@@ -198,18 +281,21 @@ pub fn audio(path:PathBuf,body:&[u8])->Result<Vec<u8>>{
     capture::audio(&folder(&path)?,body)
 }
 pub fn run(path:PathBuf,route:&str,v:Value)->Result<Vec<u8>>{
+    run_impl(path,route,v,None)
+}
+fn run_impl(path:PathBuf,route:&str,v:Value,job:Option<&Job>)->Result<Vec<u8>>{
     if route=="lab-login" {
         cli()?.arg("login").spawn()?;
         return Ok(b"{}".to_vec());
     }
     if route=="lab-logout"{
-        let mut session=ServerProcess::start()?;
+        let mut session=ServerProcess::start(job)?;
         session.until=Instant::now()+Duration::from_secs(12);
         session.call(2,"account/logout",Value::Null)?;
         return Ok(b"{}".to_vec());
     }
     if route=="lab-status"{
-        let mut session=ServerProcess::start()?;
+        let mut session=ServerProcess::start(job)?;
         session.until=Instant::now()+Duration::from_secs(10);
         let connected=session.connected()?;
         if connected {
@@ -232,14 +318,17 @@ pub fn run(path:PathBuf,route:&str,v:Value)->Result<Vec<u8>>{
         return if path.exists(){Ok(fs::read(path)?)}else{Ok(b"{}".to_vec())};
     }
     if route=="lab-analyze"{
-        let mut s=ServerProcess::start()?;
+        let mut s=ServerProcess::start(job)?;
         if !s.connected()?{return Err("Sign in with ChatGPT first".into());}
-        return Ok(serde_json::to_vec(&s.generate(&Value::Null,&v,&dir,false,true)?)?);
+        let answer=s.generate(&Value::Null,&v,&dir,false,true)?;
+        phase(job,Phase::Saving)?;
+        return Ok(serde_json::to_vec(&answer)?);
     }
     if route=="lab-brief"{
-        let mut s=ServerProcess::start()?;
+        let mut s=ServerProcess::start(job)?;
         if !s.connected()?{return Err("Sign in with ChatGPT first".into());}
         let result=s.generate(&Value::Null,&v,&dir,true,false)?;
+        phase(job,Phase::Saving)?;
         return Ok(serde_json::to_vec(&json!({"note":result["note"]}))?);
     }
     if matches!(route,"lab-review"|"lab-speech"|"lab-pair"|"lab-stop"|"lab-photo"|"lab-photos"|"lab-save-photo"){return capture::api(dir,route,v);}
@@ -254,10 +343,11 @@ pub fn run(path:PathBuf,route:&str,v:Value)->Result<Vec<u8>>{
         json!({"code":code.replacen("height = 30; // [12:1:110]","height = 50; // [12:1:110]",1),
             "note":"Offline demo · Raised the tray from 30 to 50 mm. The lid is unchanged."})
     } else {
-        let mut s=ServerProcess::start()?;
+        let mut s=ServerProcess::start(job)?;
         if !s.connected()? {return Err("Sign in with ChatGPT first".into());}
         s.generate(&json!(thread),&v,&dir,false,false)?
     };
+    check_cancel(job)?;
     let next=answer["code"].as_str().ok_or("No SCAD returned")?;
     if next.trim().is_empty(){return Err("Codex returned empty model code. Your original is unchanged. Try generating again.".into());}
     if next.len()>120000{return Err("The generated model exceeds the code size limit. Your original is unchanged. Try a simpler design.".into());}
@@ -265,8 +355,10 @@ pub fn run(path:PathBuf,route:&str,v:Value)->Result<Vec<u8>>{
         return Err(format!("External file operation blocked · {word}. Request a self-contained model.").into());
     }
     if next.trim().replace("\r\n","\n")==code.trim().replace("\r\n","\n"){
+        phase(job,Phase::Saving)?;
         return Ok(serde_json::to_vec(&json!({"unchanged":true,"note":answer["note"]}))?);
     }
+    phase(job,Phase::Saving)?;
     let i=rows.len()+1;
     answer["index"]=json!(i);
     answer["request"]=v;

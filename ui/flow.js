@@ -333,7 +333,8 @@ function persistFlow(){
  if(welcome||!project)return writes;
  const data=JSON.parse(JSON.stringify({...flow,brief:$("briefInput").value,notes:$("refNotes").value,
    material:$("material").value,layer:$("layer").value,photos:[...attached]}));
- writes=writes.then(()=>api("lab-flow",{data})).catch(e=>msg("Could not save project notes · "+e.message));
+ writes=writes.catch(()=>{}).then(()=>api("lab-flow",{data}));
+ writes.catch(e=>msg("Could not save project notes · "+e.message));
  return writes;
 }
 function later(){clearTimeout(flowSaveTimer);flowSaveTimer=setTimeout(persistFlow,280);}
@@ -439,7 +440,6 @@ new MutationObserver(renderProjects).observe(document.documentElement,{attribute
 async function openFlow(route){
  welcome=!!project.welcome;
  flow=welcome?{}:await api("lab-flow");
- restoreRequests();
  customTitle=false;
  $("projectTitle").value="";
  renderProjects();
@@ -451,6 +451,7 @@ async function openFlow(route){
  updateAttachments();
  if((project.code===blankSource||route==="recent")&&labRows.length&&!project.resume)activate(labRows.length);
  setStage(welcome?0:project.code===blankSource?(flow.brief?1:0):2);
+ restoreRequests();
 }
 let customTitle=false;
 function projectTitle(text,suggest=true){
@@ -496,7 +497,7 @@ $("analyze").onclick=async()=>{
  $("reviewStatus").textContent="Reviewing references…";
  try{
    const priorEdits=flow.details?.filter(d=>d.edited)||flow.priorEdits;
-   const result=await api("lab-analyze",{...data,priorEdits});
+   const result=await modelCall("lab-analyze",{...data,priorEdits});
    if(JSON.stringify(data)!==JSON.stringify(reviewData()))throw Error("References changed. Analyze again.");
    const old=flow.questions||flow.previous||[];
    for(const q of result.questions)q.answer=old.find(x=>x.label===q.label)?.answer||"";
@@ -523,7 +524,6 @@ $("generate").onclick=async()=>{
  if(labRows.length>n){
    $("reviewStatus").textContent="";setStage(2);persistFlow();
  }else $("reviewStatus").textContent=$("connection").textContent;
- $("connection").textContent="";
 };
 $("layout").onclick=()=>document.body.classList.add("params");
 $("backChat").onclick=()=>document.body.classList.remove("params");

@@ -3045,25 +3045,32 @@ if(bridge) {
     for (const id of ["automatic","download","experimental"]) $(id).checked=data.prefs[id];
     for (const id of ["automatic","download","experimental","check","install"]) $(id).disabled=data.running;
     $("install").hidden=!data.tag;
+    $("updateProgress").hidden=!data.running;
+    if(Number.isFinite(data.percent)&&data.percent>=0)$("updateProgress").value=data.percent;
+    else $("updateProgress").removeAttribute("value");
     $("install").textContent="Update & Restart "+data.tag;
     if (!data.running) updating=false;
   });
   panel.oncancel=e=>{if(updating)e.preventDefault()};
   $("dismissUpdate").onclick=()=>{if(!updating)panel.close()};
   $("install").onclick=async()=>{
-    if(updating || busy || pendingTurn || $("videoReview").open || $("editBox").open || !project || $("open").disabled) {
+    if(updating || busy || pendingTurn || reviewing || $("videoReview").open || $("editBox").open || !project || $("open").disabled) {
       $("updateStatus").textContent="Finish the current operation first."; return;
     }
     updating=true;
+    $("updateStatus").textContent="Saving session before restart…";
+    $("updateProgress").hidden=false;$("updateProgress").removeAttribute("value");
     $("install").disabled=true;
     try {
+      await persistFlow();
+      if(!await saveEffectsNow())throw Error("Could not save settings.");
       window.cadaverCheckpoint=await api("checkpoint",{
         lab:{originalSource,selectedRev,draft:$("promptText").value,anchor,extraPoints,photos:[...attached]},code:project.code,editor:$("code").value,params:snapshot(),baseline,
         variant:$("variant").value,parts:parts.filter(p=>p.checked).map(p=>p.value),
         camera:{yaw,pitch,zoom,ortho,size,target:target.toArray()}
       });
       bridge.postMessage("install");
-    } catch(e) {updating=false;$("install").disabled=false;$("updateStatus").textContent=e.message}
+    } catch(e) {updating=false;$("updateProgress").hidden=true;$("install").disabled=false;$("updateStatus").textContent=e.message}
   };
   bridge.postMessage("startup");
 }
@@ -3329,16 +3336,63 @@ function elapsedLabel(started){
  const elapsed=Math.floor((Date.now()-started)/1000);
  return Math.floor(elapsed/60)+":"+String(elapsed%60).padStart(2,"0");
 }
-let modelTimer,waitingForPreview=false,previewRequest=null;
+const jobPhases={connecting:"Connecting to ChatGPT…",preparing:"Preparing request…",
+ waiting:"Waiting for Codex…",receiving:"Checking Codex response…",saving:"Saving response…",
+ cancelled:"Cancelling request…"};
+// The POST remains open until the server confirms the final outcome.
+// Network errors during status polling do not imply that the request failed.
+function trackedCall(route,payload,onPhase){
+ const requestId=payload.requestId||crypto.randomUUID();
+ let done=false,polling=false,cancelling=false,lastPhase="";
+ const update=phase=>{if(!done&&phase!==lastPhase){lastPhase=phase;onPhase(phase);}};
+ async function poll(){
+   if(done||polling)return;
+   polling=true;
+   try{const state=await api("lab-job",{requestId});if(state?.active)update(state.phase);}
+   catch{}finally{polling=false;}
+ }
+ const timer=setInterval(poll,700);
+ const promise=api(route,{...payload,requestId}).finally(()=>{done=true;clearInterval(timer);});
+ return {promise,async cancel(){
+   if(done||cancelling)return;
+   cancelling=true;
+   try{
+     const state=await api("lab-cancel",{requestId});
+     if(state?.cancelled)update("cancelled");
+     else if(state?.phase==="saving")update("saving");
+     else if(!done){lastPhase="";onPhase("retryCancel");}
+   }catch{if(!done){lastPhase="";onPhase("retryCancel");}}
+   finally{cancelling=false;}
+ }};
+}
+let modelTimer,waitingForPreview=false,previewRequest=null,modelJob=null;
 function beginModelWait(label){
  clearInterval(modelTimer);waitingForPreview=false;
  const started=Date.now();
  const tick=()=>$("modelClock").textContent=elapsedLabel(started);
  tick();modelTimer=setInterval(tick,1000);
  $("modelPhase").textContent=label;$("modelWait").hidden=false;
+ $("modelHint").textContent="The model stays unchanged until a response is saved.";
+ $("cancelModel").hidden=true;
 }
+function modelPhase(phase){
+ const button=$("cancelModel");
+ button.hidden=false;
+ button.disabled=phase==="saving"||phase==="cancelled";
+ $("modelPhase").textContent=jobPhases[phase]||"Waiting for Codex…";
+ $("modelHint").textContent=phase==="retryCancel"?"Could not confirm cancellation. Try again.":
+   phase==="cancelled"?"Waiting for cancellation confirmation…":
+   phase==="saving"?"Finishing the response. Cancellation is no longer available.":
+   "The model stays unchanged until a response is saved.";
+}
+function modelCall(route,payload){
+ $("cancelModel").hidden=false;$("cancelModel").disabled=false;
+ modelJob=trackedCall(route,payload,modelPhase);
+ return modelJob.promise.finally(()=>{modelJob=null;$("cancelModel").hidden=true;});
+}
+$("cancelModel").onclick=()=>{if(modelJob){$("cancelModel").disabled=true;modelJob.cancel();}};
 function endModelWait(){
- clearInterval(modelTimer);waitingForPreview=false;$("modelWait").hidden=true;
+ clearInterval(modelTimer);waitingForPreview=false;$("modelWait").hidden=true;$("cancelModel").hidden=true;
 }
 function revisionPayload(message,demo=false,fromReview=false){
   return {photos:demo?[]:[...attached],message:fromReview?Locale.translate(message):message,workflow:demo?undefined:contextData(),code:project.code,params:snapshot(),points:fromReview?[]:currentPoints().map((xyz,i)=>({number:i+1,xyz_mm:xyz})),parent:selectedRev};
@@ -3377,7 +3431,7 @@ $("inspectSend").onclick=async()=>{
     }catch{add(block,"p","Photo preview unavailable.");}
   }
 };
-const stateNames={blocked:"Not sent",pending:"Request in progress",error:"Request failed",unchanged:"No new version",done:"Version saved",preview:"Preview failed",unknown:"Check Version History"};
+const stateNames={blocked:"Not sent",pending:"Request in progress",cancelled:"Request cancelled",error:"Request failed",unchanged:"No new version",done:"Version saved",preview:"Preview failed",unknown:"Check Version History"};
 function updateAttachments(){
  $("attachmentCount").textContent=Locale.translate("Photos")+" "+attached.size+" · "+Locale.translate("Points")+" "+currentPoints().length;
 }
@@ -3388,13 +3442,14 @@ function renderAttempts(){
  if(!flow.attempts?.length)return;
  const log=add(feed,"details");log.className="requestLog";
  add(log,"summary","Unsuccessful requests");
- log.open=["error","preview","unchanged"].includes(flow.lastRequest?.state);
+ log.open=["error","preview","unchanged","cancelled"].includes(flow.lastRequest?.state);
  for(const item of flow.attempts||[]){
    const card=add(log,"div");card.className="attempt";
    add(card,"b",stateNames[item.state]);
    add(card,"small",new Date(item.time).toLocaleString()+" · "+(item.parent?"V"+item.parent:Locale.translate("Original")));
    add(card,"p",item.message).dataset.verbatim="";
    add(card,"p",item.reason);
+   if(item.fromReview)continue;
    const reuse=add(card,"button","Reuse message");
    reuse.onclick=()=>{
      const field=$("promptText");
@@ -3413,19 +3468,20 @@ function restoreRequests(){
      item.reason=found?"V"+found.index+" saved locally":"No confirmed result. Check Version History before sending again.";
    }
    sendStatus(item.state,item.reason,item.time);
-   if(item.state!=="done"&&!$("promptText").value)$("promptText").value=item.message;
+   if(item.fromReview&&item.state!=="done")$("reviewStatus").textContent=item.reason;
+   if(!item.fromReview&&item.state!=="done"&&!$("promptText").value)$("promptText").value=item.message;
  }
  renderAttempts();
 }
 function recordRequest(request,state,reason){
- const item={id:request.requestId,parent:request.parent,message:request.message,time:Date.now(),state,reason:reason.slice(0,1500)};
+ const item={id:request.requestId,parent:request.parent,message:request.message,fromReview:!!request.fromReview,time:Date.now(),state,reason:reason.slice(0,1500)};
  flow.lastRequest=item;
  if(state==="done"){
    const log=$("messages").querySelector(".requestLog");
    if(log)log.open=false;
    $("messages").scrollTop=$("messages").scrollHeight;
  }
- if(["unchanged","error","preview"].includes(state)){
+ if(["unchanged","error","preview","cancelled"].includes(state)){
    flow.attempts=[...(flow.attempts||[]),item].slice(-4);
    renderAttempts();
    $("messages").scrollTop=$("messages").scrollHeight;
@@ -3457,10 +3513,10 @@ async function requestRevision(demo,fromReview=false){
   if(!demo && $("code").value!==project.code.replace(/\r\n?/g,"\n")) return blocked("Apply or discard your code edits first.");
   const request=revisionPayload(message,demo,fromReview);
   const design=!demo&&!fromReview;
-  if(design)request.requestId=crypto.randomUUID();
+  if(!demo){request.requestId=crypto.randomUUID();request.fromReview=fromReview;}
   const report=(state,reason)=>{
     sendStatus(state,reason);
-    if(design)recordRequest(request,state,reason);
+    if(!demo)recordRequest(request,state,reason);
   };
   pendingTurn=true;
   beginModelWait(demo?"Preparing local example…":request.code===blankSource?"Generating model with Codex…":"Revising model with Codex…");
@@ -3470,7 +3526,8 @@ async function requestRevision(demo,fromReview=false){
   report("pending",demo?"Preparing local example…":"Waiting for Codex…");
   let saved=false;
   try{
-    const row=await api(demo?"lab-demo":"lab-send",request);
+    if(!demo)await persistFlow();
+    const row=demo?await api("lab-demo",request):await modelCall("lab-send",request);
     if(row?.unchanged||(!demo&&row?.code&&row.code.replace(/\r\n?/g,"\n").trim()===request.code.replace(/\r\n?/g,"\n").trim())){
       showAccount(true);
       report("unchanged",Locale.translate("Codex returned identical code. Edit your request and try again.")+(row.note?"\n"+row.note:""));
@@ -3490,9 +3547,9 @@ async function requestRevision(demo,fromReview=false){
     if(design&&$("promptText").value.trim()===message)$("promptText").value="";
     if(JSON.stringify(request.params)===JSON.stringify(snapshot()) && $("code").value===project.code.replace(/\r\n?/g,"\n") && !busy){
       activate(labRows.length);
-      if(busy){waitingForPreview=true;$("modelPhase").textContent="Rendering 3D preview…";}
+      if(busy){waitingForPreview=true;$("modelPhase").textContent="Rendering 3D preview…";$("modelHint").textContent="Version saved. OpenSCAD is building the preview."; }
       report("done","V"+row.index+" saved locally");
-      if(design&&busy)previewRequest=request;
+      if(!demo&&busy)previewRequest=request;
     } else {
       populate();
       report("done","V"+row.index+" ready · Select to preview");
@@ -3503,7 +3560,8 @@ async function requestRevision(demo,fromReview=false){
       }
     }
   } catch(e){
-    report(saved?"preview":"error",Locale.translate(e.message||"Request failed"));
+    const cancelled=e.message==="Request cancelled. Your draft is unchanged.";
+    report(saved?"preview":cancelled?"cancelled":"error",Locale.translate(e.message||"Request failed"));
   }
   finally {$("submitTurn").textContent="Send to Codex ↗";if(!waitingForPreview)endModelWait();pendingTurn=false;keys.forEach(id=>$(id).disabled=false);}
 }
@@ -3663,10 +3721,10 @@ async function reviewVideo(id,data){
  $("useBrief").textContent=stageIndex===1?"Add to notes":"Add to message";
  const stored=await api("lab-review",{id});
  if(epoch!==videoSession||projectEpoch!==photoEpoch)return;
- let activity="",job=0,timer;
+ let activity="",job=0,timer,draftJob=null;
  const wait=$("speechWait");
  wait.hidden=true;
- dialog.onclose=()=>{clearInterval(timer);job++;};
+ dialog.onclose=()=>{clearInterval(timer);job++;draftJob?.cancel();};
  const selected=new Set(stored.frames??data.frames.map((_,i)=>i).filter(i=>i%Math.ceil(data.frames.length/20)===0));
  let saving=Promise.resolve();
  function save(){
@@ -3727,7 +3785,8 @@ async function reviewVideo(id,data){
   $("speechHint").textContent=local?
    "Transcript editing and drafting unlock when transcription finishes. You can select frames or write instructions below.":
    "Editing is paused while Codex uses your transcript and selected frames.";
-  $("manualSpeech").hidden=!local;
+  $("manualSpeech").hidden=false;$("manualSpeech").disabled=false;
+  $("manualSpeech").textContent=local?"Type transcript instead":"Cancel request";
   wait.hidden=false;
   const started=Date.now();
   function tick(){
@@ -3736,7 +3795,8 @@ async function reviewVideo(id,data){
   tick();timer=setInterval(tick,1000);
   function finish(){clearInterval(timer);activity="";wait.hidden=true;update();}
   $("manualSpeech").onclick=()=>{
-    if(!active()||activity!=="speech")return;
+    if(!active())return;
+    if(!local){$("manualSpeech").disabled=true;draftJob?.cancel();return;}
     job++;finish();text.focus();
     status.textContent="Manual entry · Any pending transcription result will be ignored.";
   };
@@ -3746,7 +3806,12 @@ async function reviewVideo(id,data){
      await prepareAudio(id,active);if(!active())return;
      $("speechPhase").textContent="Transcribing locally…";
    }
-   const result=local?await api("lab-speech",{id,language:$("language").value}):await api("lab-brief",{id,transcript:text.value,frames:[...selected].sort((a,b)=>a-b)});
+   if(!local)draftJob=trackedCall("lab-brief",{id,transcript:text.value,frames:[...selected].sort((a,b)=>a-b)},phase=>{
+     if(!active())return;
+     $("speechPhase").textContent=jobPhases[phase]||"Could not confirm cancellation. Try again.";
+     $("manualSpeech").disabled=phase==="saving"||phase==="cancelled";
+   });
+   const result=local?await api("lab-speech",{id,language:$("language").value}):await draftJob.promise;
    if(!active())return;
    if(local){text.value=result.text||"";Locale.sample(text.value);}else brief.value=result.note;
    save();
@@ -3754,7 +3819,7 @@ async function reviewVideo(id,data){
   }catch(e){feedback=e.message;}
   finally{
     if(active()){
-      finish();
+      draftJob=null;finish();
       if(feedback)status.textContent=feedback;
       else if(!local){brief.focus();$("useBrief").scrollIntoView({block:"nearest"});}
     }

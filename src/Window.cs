@@ -69,6 +69,15 @@ static class Window {
                     monitor.Tick+=delegate { if(backend.HasExited) { monitor.Stop(); form.Close(); } };
                     monitor.Start();
                     Application.Run(form);
+                    view.Dispose();
+                    // pagehide normally closes the backend. A blocked file
+                    // dialog or render may prevent its request loop from
+                    // handling close, so bound the wait for this exact PID.
+                    if(!failed && !backend.HasExited){
+                        try { if(!backend.WaitForExit(2200)) backend.Kill(); }
+                        catch(InvalidOperationException) {}
+                        catch(System.ComponentModel.Win32Exception) {}
+                    }
                 }
         }
         return failed ? 1 : 0;

@@ -23,6 +23,53 @@ fn command(p: impl AsRef<std::ffi::OsStr>) -> Command {
     }
     c
 }
+// The backend owns only its own helpers. Windows terminates every process
+// in this job when the last handle closes (including a crash or forced exit).
+// The native window, browser and external slicers explicitly break away.
+#[cfg(windows)]
+fn own_process_tree() -> Result<()> {
+    use windows_sys::Win32::Foundation::CloseHandle;
+    use windows_sys::Win32::System::JobObjects::*;
+    use windows_sys::Win32::System::Threading::GetCurrentProcess;
+    unsafe {
+        let job=CreateJobObjectW(std::ptr::null(),std::ptr::null());
+        if job.is_null(){return Err(std::io::Error::last_os_error().into());}
+        let mut limits:JOBOBJECT_EXTENDED_LIMIT_INFORMATION=std::mem::zeroed();
+        limits.BasicLimitInformation.LimitFlags=JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE|JOB_OBJECT_LIMIT_BREAKAWAY_OK;
+        if SetInformationJobObject(job,JobObjectExtendedLimitInformation,
+                &limits as *const _ as *const _,std::mem::size_of_val(&limits) as u32)==0
+            || AssignProcessToJobObject(job,GetCurrentProcess())==0 {
+            let error=std::io::Error::last_os_error();
+            CloseHandle(job);
+            return Err(error.into());
+        }
+        // Keep this non-inheritable kernel handle for the life of the backend.
+    }
+    Ok(())
+}
+fn detached_command(p:impl AsRef<std::ffi::OsStr>)->Command{
+    #[allow(unused_mut)]
+    let mut c=Command::new(p);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x01000000); // CREATE_BREAKAWAY_FROM_JOB
+    }
+    c
+}
+fn stop_child(child:&mut std::process::Child){
+    use std::process::Stdio;
+    if !matches!(child.try_wait(),Ok(Some(_))){
+        #[cfg(windows)]
+        if let Some(root)=std::env::var_os("SystemRoot"){
+            let _=command(PathBuf::from(root).join("System32/taskkill.exe"))
+                .args(["/T","/F","/PID"]).arg(child.id().to_string())
+                .stdout(Stdio::null()).stderr(Stdio::null()).status();
+        }
+        let _=child.kill();
+    }
+    let _=child.wait();
+}
 fn effects_path() -> PathBuf {
     std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir).join("CADAVER").join("effects.json")
@@ -352,7 +399,7 @@ impl Project {
                     fs::write(f, exe.to_string_lossy().as_bytes())?
                 }
                 if v["configure"]==true{return Ok(json!({"path":exe}).to_string().into_bytes());}
-                Command::new(exe)
+                detached_command(exe)
                     .arg(self.last.as_ref().ok_or("Export first")?)
                     .spawn()?;
                 Ok(vec![])
@@ -475,12 +522,14 @@ fn main() -> Result<()> {
         assert_eq!(serde_json::from_slice::<Value>(&status)?["connected"],false);
         return Ok(());
     }
+    #[cfg(windows)]
+    own_process_tree()?;
     let server = Server::http("127.0.0.1:0").map_err(|e| e.to_string())?;
     let host = server.server_addr().to_string();
     let token = nonce();
     let url = format!("http://{host}/#{token}");
     project.native = if cfg!(windows) {
-        command(home().join("Window.exe"))
+        detached_command(home().join("Window.exe"))
             .arg(&url)
             .arg(env!("CARGO_PKG_VERSION"))
             .arg(std::process::id().to_string())
@@ -536,9 +585,9 @@ fn main() -> Result<()> {
                 .map(|p| PathBuf::from(p).join("Microsoft/Edge/Application/msedge.exe"))
                 .find(|p| p.exists());
             if let Some(e) = edge {
-                Command::new(e).arg(format!("--app={url}")).spawn()?;
+                detached_command(e).arg(format!("--app={url}")).spawn()?;
             } else {
-                command("rundll32.exe")
+                detached_command("rundll32.exe")
                     .args(["url.dll,FileProtocolHandler", &url])
                     .spawn()?;
             }
@@ -616,7 +665,7 @@ fn main() -> Result<()> {
                 if route.starts_with("lab-") {
                     let path=project.path.clone();
                     std::thread::spawn(move || {
-                        let result=if route=="lab-direct-clip"{lab::direct_clip(path,&buf)}else if route=="lab-audio"{lab::audio(path,&buf)}else{lab::run(path,&route,serde_json::from_slice(&buf).unwrap_or_default())};
+                        let result=if route=="lab-direct-clip"{lab::direct_clip(path,&buf)}else if route=="lab-audio"{lab::audio(path,&buf)}else{lab::tracked(path,&route,serde_json::from_slice(&buf).unwrap_or_default(),window)};
                         let (status,bytes)=match result{
                             Ok(data)=>(200,data),
                             Err(e)=>(400,e.to_string().into_bytes())
@@ -699,4 +748,46 @@ fn cancel_running_preview() {
     let err = preview_output(&mut c, || start.elapsed() > Duration::from_millis(200)).unwrap_err();
     assert_eq!(err.to_string(), "Preview superseded");
     assert!(start.elapsed() < Duration::from_secs(8));
+}
+
+#[cfg(windows)]
+#[test]
+fn owned_process_tree_is_reaped_on_exit() {
+    use windows_sys::Win32::Foundation::{CloseHandle,WAIT_OBJECT_0};
+    use windows_sys::Win32::System::Threading::{OpenProcess,WaitForSingleObject};
+    match std::env::var("CADAVER_TREE_PROBE").as_deref(){
+        Ok("child")=>{std::thread::sleep(Duration::from_secs(30));return;}
+        Ok("parent")=>{
+            own_process_tree().unwrap();
+            let child=command(std::env::current_exe().unwrap())
+                .args(["--exact","owned_process_tree_is_reaped_on_exit"])
+                .env("CADAVER_TREE_PROBE","child").spawn().unwrap();
+            fs::write(std::env::var_os("CADAVER_TREE_MARKER").unwrap(),child.id().to_string()).unwrap();
+            std::thread::sleep(Duration::from_secs(30));return;
+        }
+        _=>{}
+    }
+    let marker=std::env::temp_dir().join(format!("cadaver-tree-{}",nonce()));
+    let mut parent=command(std::env::current_exe().unwrap())
+        .args(["--exact","owned_process_tree_is_reaped_on_exit"])
+        .env("CADAVER_TREE_PROBE","parent").env("CADAVER_TREE_MARKER",&marker).spawn().unwrap();
+    let start=Instant::now();
+    let pid=loop{
+        if let Ok(s)=fs::read_to_string(&marker){
+            if let Ok(pid)=s.parse::<u32>(){break Some(pid);}
+        }
+        if start.elapsed()>Duration::from_secs(8)||matches!(parent.try_wait(),Ok(Some(_))){break None;}
+        std::thread::sleep(Duration::from_millis(40));
+    };
+    let handle=pid.map(|pid|unsafe{OpenProcess(0x00100000,0,pid)});
+    let _=parent.kill();
+    let _=parent.wait();
+    let _=fs::remove_file(marker);
+    let handle=handle.filter(|h|!h.is_null()).expect("Owned child never started");
+    let result=unsafe{
+        let result=WaitForSingleObject(handle,5000);
+        CloseHandle(handle);
+        result
+    };
+    assert_eq!(result,WAIT_OBJECT_0,"Owned child survived backend exit");
 }

@@ -735,7 +735,7 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
     <label><input id="download" type="checkbox" /> Download automatically</label>
     <label><input id="experimental" type="checkbox" /> Include experimental releases</label>
     <button id="check">Check now</button>
-    <p id="updateStatus" role="status"></p><p id="notes"></p>
+    <p id="updateStatus" role="status"></p><progress id="updateProgress" hidden aria-labelledby="updateStatus" max="100"></progress><p id="notes"></p>
     <button id="install" hidden>Update &amp; Restart</button>
   </dialog>
   <div id="steps"></div>
@@ -922,16 +922,16 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
 #startup p{line-height:1.55;color:#d4ccc4}
 #startup button{margin:5px 5px 0 0;white-space:normal}
 #startup .primary{background:#b63028;color:white}
-#modelWait{position:fixed;left:50%;bottom:42px;transform:translateX(-50%);z-index:500;pointer-events:none;background:#211e1e;color:#fff4e6;padding:14px 18px;border:1px solid #884338;box-shadow:0 6px 24px #0008;border-radius:10px;width:min(390px,85vw)}
+#modelWait{position:fixed;left:50%;bottom:42px;transform:translateX(-50%);z-index:500;background:#211e1e;color:#fff4e6;padding:14px 18px;border:1px solid #884338;box-shadow:0 6px 24px #0008;border-radius:10px;width:min(390px,85vw)}
 #modelClock{float:right;color:#ffb19b;font-variant-numeric:tabular-nums}
-#modelWait progress{display:block;margin-top:8px}
+#modelWait progress{display:block;margin-top:8px}#modelHint{display:block;font-size:12px;color:#dacfc2;margin:8px 0;line-height:1.4}#cancelModel{float:right}#updateProgress{width:100%;accent-color:#ec5947}
 #modelWait progress,#startup progress,#speechWait progress{accent-color:#ec5947;width:100%;height:7px}
 #speechWait{position:sticky;top:0;z-index:2;background:#302321;border:1px solid #a34a3c;border-radius:8px;padding:12px;margin:10px 0;box-shadow:0 6px 20px #0005}
 #speechClock{float:right;font-variant-numeric:tabular-nums;color:#ffb19b}
 #speechWait small{display:block;line-height:1.45;margin:4px 0 8px;color:#fae3d8}
 #videoReview :disabled{opacity:.52;cursor:default}
 </style>
-<div id="modelWait" hidden><span id="modelClock" aria-hidden="true"></span><strong id="modelPhase" role="status"></strong><progress aria-labelledby="modelPhase"></progress></div>
+<div id="modelWait" hidden><span id="modelClock" aria-hidden="true"></span><strong id="modelPhase" role="status"></strong><progress aria-labelledby="modelPhase"></progress><small id="modelHint"></small><button id="cancelModel" hidden>Cancel request</button></div>
 <dialog id="startup" aria-labelledby="startupTitle">
 <span class="kicker">CADAVER LABS</span><h2 id="startupTitle">ChatGPT</h2>
 <progress id="connectProgress" aria-label="Checking ChatGPT…"></progress>

@@ -710,6 +710,34 @@ const fs=require("fs"), assert=require("node:assert/strict");
     assert.match(await p.innerText("#connection"),/Apply or discard/);
     await p.evaluate(()=>{$("code").value=project.code;});
     assert.equal(attempts,0);
+    // A real cancellation waits for the server response, preserves the
+    // message and never creates a version. Status is tied to this request.
+    let finishCancelled,activeRequest;
+    const cancelledResponse=new Promise(resolve=>finishCancelled=resolve);
+    await p.route("**/lab-job",r=>r.fulfill({json:{active:true,phase:"waiting"}}));
+    await p.route("**/lab-cancel",async r=>{
+      assert.equal(r.request().postDataJSON().requestId,activeRequest);
+      await r.fulfill({json:{active:true,phase:"cancelled",cancelled:true}});
+      finishCancelled();
+    });
+    await p.route("**/lab-send",async r=>{
+      activeRequest=r.request().postDataJSON().requestId;
+      await cancelledResponse;
+      await r.fulfill({status:400,body:"Request cancelled. Your draft is unchanged."});
+    },{times:1});
+    await p.click("#submitTurn");
+    await p.waitForFunction(()=>!!modelJob);
+    await p.waitForFunction(()=>$("modelPhase").textContent==="Waiting for Codex…");
+    await p.screenshot({path:"Request.png"});
+    await p.click("#cancelModel");
+    await p.waitForFunction(()=>!pendingTurn&&$("connection").dataset.state==="cancelled");
+    assert.equal(await p.inputValue("#promptText"),"Change 1 and 2");
+    assert.equal(await p.locator("#revisions button").count(),2);
+    assert(!await p.isVisible("#modelWait"));
+    await p.unroute("**/lab-job");await p.unroute("**/lab-cancel");
+    attempts=0;
+    // The following existing assertions count only the later attempts.
+    await p.evaluate(()=>{flow.attempts=[];renderAttempts();});
     await p.route("**/lab-send",r=>r.fulfill({status:400,body:"Test failure"}),{times:1});
     await p.click("#submitTurn");
     await p.waitForSelector('#connection[data-state="error"]');
