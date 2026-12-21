@@ -1540,6 +1540,10 @@ function updateProgress() {
   const elapsed = performance.now() - start;
   const index = count > 1 ? " " + (part + 1) + "/" + count : "";
   let f = 0;
+  if(projectLoad&&projectLoad.doc===project&&!projectLoad.defer){
+    if(bytes!==null&&bytes<1)projectLoadPhase("transfer",bytes);
+    else if(bytes===null)projectLoadPhase("render");
+  }
   if (bytes !== null) {
 
     phase.textContent =
@@ -2383,7 +2387,11 @@ let project,
 function values(part) {
   return { ...params, ...(part ? { part } : {}) };
 }
-let generation = 0;
+let generation = 0, projectLoad=null;
+const previewIdleWaiters=[];
+function waitForPreviewIdle(){
+  return busy?new Promise(resolve=>previewIdleWaiters.push(resolve)):Promise.resolve();
+}
 const badge = $("progress"),
   badgeText = $("change"),
   phase = $("phase");
@@ -2443,6 +2451,11 @@ function queueThumbnail(doc,g){
  },350);
 }
 function preview(draft = false, detail) {
+  // Do not render the original source before loading the active saved revision.
+  if(projectLoad?.defer&&projectLoad.doc===project){
+    projectLoad.needsPreview=true;
+    return;
+  }
   cancelTests();
   stopMotion?.();
   if (draft) sliderGesture = true;
@@ -2465,6 +2478,7 @@ function preview(draft = false, detail) {
 }
 async function run() {
   busy = true;
+  try {
   jobs: while (pending) {
     const started = performance.now();
     hits = 0;
@@ -2521,6 +2535,11 @@ async function run() {
       // Show intermediate frames from this drag, never from an older model.
       if (epoch === generation) {
         if (id === version) clearPending();
+        if(projectLoad&&projectLoad.doc===project&&!projectLoad.defer){
+          projectLoadPhase("viewport");
+          await projectPaint();
+          if(epoch!==generation)continue jobs;
+        }
         display(buf, reset, null, draft);
         if(!draft&&id===version)queueThumbnail(project,previousFull);
         if(cameraAfterUpdate) {
@@ -2564,9 +2583,12 @@ async function run() {
       }
     }
   }
-  busy = false;
-  if(waitingForPreview){previewRequest=null;endModelWait();}
-  if(stageIndex===3)printState();
+  }finally{
+    busy = false;
+    if(waitingForPreview){previewRequest=null;endModelWait();}
+    for(const resolve of previewIdleWaiters.splice(0))resolve();
+    if(stageIndex===3)printState();
+  }
 }
 function add(parent, tag, text) {
   let e = document.createElement(tag);
@@ -2918,37 +2940,102 @@ $("save").onclick = async () => {
   variants(name);
   msg("Variant saved · parameter values only");
 };
-async function load(route,options={}) {
+const projectLoadStages={
+ save:["Saving current project…","Saving your notes before switching projects."],
+ previous:["Finishing current preview…","Waiting for the previous OpenSCAD operation to finish."],
+ picker:["Selecting and reading project…","Choose a file or cancel in the file picker."],
+ read:["Reading project…","Loading the SCAD source and saved variants."],
+ history:["Loading project details…","Restoring notes, references and version history."],
+ render:["Rendering 3D preview…","OpenSCAD is calculating the model. Larger models can take a while."],
+ transfer:["Loading preview mesh…","Receiving the geometry from OpenSCAD."],
+ viewport:["Preparing viewport…","Building the model preview and applying your appearance settings."]
+};
+function projectPaint(){
+  // Give the browser a paint before synchronous mesh preparation. A timer
+  // fallback also allows project loading to complete when minimized.
+  if(document.hidden)return Promise.resolve();
+  return new Promise(resolve=>{
+    const timer=setTimeout(resolve,80);
+    requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(timer);resolve();}));
+  });
+}
+function projectLoadPhase(phase,ratio){
+  const dialog=$("projectLoading"),bar=$("projectLoadProgress");
+  if(dialog.dataset.phase!==phase){
+    dialog.dataset.phase=phase;
+    [$("projectLoadPhase").textContent,$("projectLoadHint").textContent]=projectLoadStages[phase];
+  }
+  if(Number.isFinite(ratio))bar.value=ratio;
+  else if(bar.hasAttribute("value"))bar.removeAttribute("value");
+}
+function showProjectLoad(phase){
+  const dialog=$("projectLoading");
+  $("projectLoadName").textContent=projectLoad.doc?.name||"";
+  projectLoadPhase(phase);
+  if(!dialog.open)dialog.showModal();
+  const tick=()=>$("projectLoadClock").textContent=elapsedLabel(projectLoad.started);
+  clearInterval(projectLoad.timer);tick();projectLoad.timer=setInterval(tick,1000);
+}
+$("projectLoading").oncancel=e=>e.preventDefault();
+async function load(route,options={}){
+  if(projectLoad)return;
   const first=!project;
-  if(!first){
-    if(welcome&&route!=="new"&&($("briefInput").value.trim()||$("projectTitle").value.trim())&&
-       !confirm(Locale.translate("Discard this unsaved brief?")))return;
-    await persistFlow();
+  if(!first&&welcome&&route!=="new"&&($("briefInput").value.trim()||$("projectTitle").value.trim())&&
+     !confirm(Locale.translate("Discard this unsaved brief?")))return;
+  const opening=projectLoad={started:Date.now(),doc:null,defer:true};
+  try{
+    if(!first){
+      showProjectLoad("save");
+      await projectPaint();
+      await persistFlow();
+      if(busy){
+        projectLoadPhase("previous");
+        await waitForPreviewIdle();
+      }
+      projectLoadPhase(route==="open"||route==="new"?"picker":"read");
+      await projectPaint();
+    }else{
+      $("startupStatus").textContent="Reading project…";
+    }
+    project = await api(route,options);
+    opening.doc=project;
+    if(first){
+      Locale.init(project.locale,mode=>api("locale",{mode}));
+      await connectAtLaunch();
+    }
+    Locale.reset();
+    showProjectLoad("history");
+    await projectPaint();
+    if(first){initEffects(project.effects || {});loadPreferences(project.effects?.labs);}
+    revision = project.revision;
+    $("reload").hidden = true;
+    baseline = null;
+    difference = "";
+    $("legend").hidden = true;
+    $("export").title = "";
+    resetCache();
+    const state = project.resume;
+    if (state) project.code=state.code;
+    $("code").value = state?.editor ?? project.code;
+    $("source").hidden = !state || state.editor===project.code;
+    variants(state?.variant || "");
+    baseline = state?.baseline;
+    cameraAfterUpdate = state?.camera;
+    controls(state?.params, state?.parts);
+    await startLab(state?.lab);
+    await openFlow(route);
+    opening.defer=false;
+    if(opening.needsPreview&&project.code!==blankSource){
+      projectLoadPhase("render");
+      await projectPaint();
+      preview();
+      await waitForPreviewIdle();
+    }
+  }finally{
+    clearInterval(opening.timer);
+    if($("projectLoading").open)$("projectLoading").close();
+    projectLoad=null;
   }
-  project = await api(route,options);
-  if(first){
-    Locale.init(project.locale,mode=>api("locale",{mode}));
-    await connectAtLaunch();
-  }
-  Locale.reset();
-  if(first){initEffects(project.effects || {});loadPreferences(project.effects?.labs);}
-  revision = project.revision;
-  $("reload").hidden = true;
-  baseline = null;
-  difference = "";
-  $("legend").hidden = true;
-  $("export").title = "";
-  resetCache();
-  const state = project.resume;
-  if (state) project.code=state.code;
-  $("code").value = state?.editor ?? project.code;
-  $("source").hidden = !state || state.editor===project.code;
-  variants(state?.variant || "");
-  baseline = state?.baseline;
-  cameraAfterUpdate = state?.camera;
-  controls(state?.params, state?.parts);
-  await startLab(state?.lab);
-  await openFlow(route);
 }
 async function fileAction(action) {
   cancelTests();

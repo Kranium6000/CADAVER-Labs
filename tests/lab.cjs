@@ -796,6 +796,51 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await p.waitForSelector("#refs");
     assert.equal(await p.textContent("#description"),"A saved brief");
     assert.equal(renderCount,0);
+    await p.waitForFunction(()=>projectLoad===null);
+    // Opening a saved model is one visible operation, through slow disk
+    // access, history restoration and the first rendered active version.
+    await p.locator("#steps button").first().click();
+    let releaseRead,releaseHistory,releasePreview;
+    const diskWait=new Promise(resolve=>releaseRead=resolve);
+    const historyWait=new Promise(resolve=>releaseHistory=resolve);
+    const previewWait=new Promise(resolve=>releasePreview=resolve);
+    const activeCode=code.replace("height = 30;","height = 50;");
+    await p.route("**/recent",async r=>{
+      await diskWait;
+      await r.fulfill({json:{...home,welcome:false,name:"Handle",id:"Handle.scad",code,variants:{}}});
+    },{times:1});
+    await p.route("**/lab-history",async r=>{
+      await historyWait;
+      await r.fulfill({json:[{index:1,code:activeCode,note:"Saved version",request:{message:"Edit",parent:0}}]});
+    },{times:1});
+    const startedPreview=p.waitForRequest(r=>r.url().endsWith("/render"),{timeout:30000});
+    await p.route("**/render",async r=>{
+      await previewWait;
+      await r.fulfill({path:"raised.stl"});
+    },{times:1});
+    await p.locator("#projectList button").last().click();
+    await p.waitForSelector('#projectLoading[open][data-phase="read"]');
+    assert(await p.isVisible("#projectLoadProgress"));
+    releaseRead();
+    await p.waitForSelector('#projectLoading[open][data-phase="history"]');
+    assert.equal(renderCount,0,"Rendered before loading version history");
+    releaseHistory();
+    assert.equal((await startedPreview).postDataJSON().code,activeCode);
+    await p.waitForSelector('#projectLoading[open][data-phase="render"]');
+    assert.equal(await p.textContent("#projectLoadName"),"Handle");
+    await p.keyboard.press("Escape");
+    assert(await p.isVisible("#projectLoading"));
+    await p.screenshot({path:"Loading.png"});
+    releasePreview();
+    await p.waitForFunction(()=>projectLoad===null&&!busy&&previousFull&&selectedRev===1);
+    assert.equal(renderCount,1,"Rendered a redundant version while opening");
+    assert(!await p.isVisible("#projectLoading"));
+    // Cancelling the native file chooser must release the loading state.
+    await p.route("**/open",r=>r.fulfill({status:400,body:"Cancelled"}),{times:1});
+    await p.click("#open");
+    await p.waitForFunction(()=>projectLoad===null&&!$("open").disabled);
+    assert(!await p.isVisible("#projectLoading"));
+    assert.equal(await p.evaluate(()=>project.name),"Handle");
     connected=false;
     await p.reload();
     await p.click("#connectSkip");
