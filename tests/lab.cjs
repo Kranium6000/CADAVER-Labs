@@ -474,35 +474,36 @@ const fs=require("fs"), assert=require("node:assert/strict");
       $("grain").value=0;$("scattering").value=90;$("grid").checked=false;
       zoom=1.98;pitch=.21;ortho=true;
       const gl=renderer.getContext();
-      function bandScore(){
-        const rgba=new Uint8Array(640*440*4);
-        gl.readPixels(242,gl.drawingBufferHeight-600,640,440,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
+      function bandScore(left,top,width,height){
+        const rgba=new Uint8Array(width*height*4);
+        gl.readPixels(left,gl.drawingBufferHeight-top-height,width,height,gl.RGBA,gl.UNSIGNED_BYTE,rgba);
         let energy=0;
-        for(let y=0;y<440;y+=8){
+        for(let y=0;y<height;y+=8){
           let prev=0;
-          for(let x=0;x<640;x+=8){
+          for(let x=0;x<width;x+=8){
             let sum=0;
             for(let j=0;j<8;j++)for(let k=0;k<8;k++){
-              const i=4*((y+j)*640+x+k);
+              const i=4*((y+j)*width+x+k);
               sum+=rgba[i]+rgba[i+1]+rgba[i+2];
             }
             if(x)energy+=((sum-prev)/192)**2;
             prev=sum;
           }
         }
-        return Math.sqrt(energy/(55*79));
+        return Math.sqrt(energy/((height/8)*(width/8-1)));
       }
       for(const back of [false,true]){
         yaw=back?Math.PI:0;target.set(18,back?26:0,26);
         for(const angle of [133,134,135,136,137]){
           $("studioAngle").value=angle;applyView();
-          const rms=bandScore();
-          scores.push([back,angle,rms]);
+          const rms=bandScore(242,160,640,440);
+          const ledge=back?0:bandScore(410,40,304,48);
+          scores.push([back,angle,rms,ledge]);
           if(angle===133||angle===134)views.push(renderer.domElement.toDataURL());
         }
       }
       console.log("Grazing shadows "+JSON.stringify(scores));
-      if(scores.some(([,angle,rms])=>!(rms<.19)))throw Error("Shadow bands "+JSON.stringify(scores));
+      if(scores.some(([,angle,rms,ledge])=>!(rms<.19&&ledge<.19)))throw Error("Shadow bands "+JSON.stringify(scores));
       ortho=false;
       return views.map(x=>x.split(",")[1]);
     },fs.readFileSync("rim.stl").toString("base64"));

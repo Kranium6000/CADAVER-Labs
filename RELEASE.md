@@ -1,1 +1,1 @@
-Remove diagonal and crossing shadow bands at grazing studio angles. Correct receiver-plane depth per tap and use a smooth light transition at tangency. Preview only.
+Suppress grazing shadow bands on narrow ledges as well as broad surfaces. Test shadow uniformity on both sides while rotating the studio light. Preview only.

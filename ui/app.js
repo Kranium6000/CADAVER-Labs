@@ -144,7 +144,9 @@ const shadowKernel=T.ShaderChunk.shadowmap_pars_fragment.replace(
     float coverage=smoothstep(-.075,.075,facing);
     // Behind the receiver, a tap samples the opposite wall. At tangency
     // the footprint is singular. Use the angular coverage in both cases.
-    if(incidence<=.008||coverage<=0.)return coverage;
+    // Below 2.6% projected coverage a seven-texel footprint spans over
+    // 269 surface texels. On narrow ledges it straddles both boundaries.
+    if(incidence<=.026||coverage<=0.)return coverage;
     vec2 depthSlope=-plane.xy/plane.z;
     // Estimate blocker separation in the directional light's depth range.
     // Contacts retain the smooth texel kernel. Distant shadows spread out.
@@ -183,7 +185,7 @@ const shadowKernel=T.ShaderChunk.shadowmap_pars_fragment.replace(
       }
     }
     shadow/=max(sumWeight,0.001);
-    shadow=coverage*mix(1.,shadow,smoothstep(.008,.028,incidence));
+    shadow=coverage*mix(1.,shadow,smoothstep(.026,.085,incidence));
   #elif defined( SHADOWMAP_TYPE_PCF_SOFT )`);
 function softenShadow(shader){
   Object.assign(shader.uniforms,{samplePhase,studioSpin});
