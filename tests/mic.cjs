@@ -10,7 +10,7 @@ const {chromium}=require("playwright-core"),assert=require("node:assert/strict")
    const name=req.url.slice(1);
    res.setHeader("Content-Type",name?"text/javascript":"text/html");
    if(name==="direct.js")return res.end('window.Direct={phone:(id,status)=>{status("Connected");return async(t,b)=>{window.result=await b.arrayBuffer();return {ok:true}}}}');
-   if(["i18n.js","record.js","mic.js"].includes(name))return res.end(fs.readFileSync("ui/"+name));
+   if(["views.js","inspection-i18n.js","i18n.js","record.js","mic.js"].includes(name))return res.end(fs.readFileSync("ui/"+name));
    if(name)return res.end(" ");
    res.end(fs.readFileSync("public/index.html","utf8").replace('location.protocol==="https:"','true'));
   });
@@ -38,7 +38,7 @@ const {chromium}=require("playwright-core"),assert=require("node:assert/strict")
   await p.click("#sendMic");
   const packet=Buffer.from(await p.evaluate(()=>Array.from(new Uint8Array(window.result))));
   const n=packet.readUInt32LE(),frames=JSON.parse(packet.subarray(4,4+n));
-  assert(frames.length>=2);
+  assert(frames.length>=2 && frames.some(f=>f.recommended));
   const pcm=packet.subarray(4+n);
   assert(pcm.length>32000&&pcm.some(x=>x!==0));
   assert.equal(pcm.join(","),audio);

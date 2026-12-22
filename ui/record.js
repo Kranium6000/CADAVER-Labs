@@ -12,7 +12,7 @@
  <section><button id="begin" disabled style="background:#bf3228">Start recording</button><button id="cancelMic">Cancel</button></section>
  <div id="reviewMic" hidden><p>Check the exact microphone track that will go to your PC.</p>
  <audio id="voice" controls style="width:100%"></audio>
- <button id="sendMic" style="background:#bf3228;width:100%">Send video references to PC</button></div>`;
+ <button id="sendMic" style="background:#bf3228;width:100%">Send video references to PC</button><button id="stillOnly" style="width:100%">Send frames only · no audio</button></div>`;
  el("videos").after(panel);
  const live=el("live"),voice=el("voice"),begin=el("begin"),status=el("micStatus");
  let session;
@@ -39,18 +39,8 @@
  }
  function still(s){
   if(!live.videoWidth||live.readyState<2)return;
-  const canvas=document.createElement("canvas");
-  function jpeg(size){
-   const ratio=Math.min(1,size/Math.max(live.videoWidth,live.videoHeight));
-   canvas.width=Math.round(live.videoWidth*ratio);canvas.height=Math.round(live.videoHeight*ratio);
-   canvas.getContext("2d").drawImage(live,0,0,canvas.width,canvas.height);
-   return canvas.toDataURL("image/jpeg",.74);
-  }
-  if(s.frames.length===60){
-   s.frames=s.frames.filter((_,i)=>!(i%2));s.interval*=2;
-  }
-  s.frames.push({time:s.count/16000,image:jpeg(768),thumb:jpeg(160)});
-  s.next=s.count+s.interval;
+  s.pool.add(live,s.count/16000);
+  s.next=s.count+8000;
  }
  function stop(s){
   if(s!==session||!s.running)return;
@@ -61,6 +51,7 @@
   if(session!==s)return;
   const interrupted=s.running;
   s.running=false;release(s);
+  s.frames=s.pool.finish();s.pool=null;
   if(interrupted||!s.frames.length||s.count<8000||!s.chunks.length)return fail(s,"Recording interrupted or too short.");
   const wav=new ArrayBuffer(44),v=new DataView(wav);
   const str=(i,t)=>[...t].forEach((c,j)=>v.setUint8(i+j,c.charCodeAt(0)));
@@ -77,7 +68,7 @@
  }
  launch.onclick=async()=>{
   if(session)return;
-  const s=session={chunks:[],frames:[],audio:[],count:0,next:0,interval:16000};
+  const s=session={chunks:[],pool:CaptureViews.pool(),audio:[],count:0,next:0};
   film.pause();el("clipPanel").hidden=true;panel.hidden=false;el("videos").inert=el("sources").inert=true;
   live.controls=false;live.muted=true;live.autoplay=true;
   begin.hidden=false;begin.disabled=true;begin.textContent="Start recording";
@@ -168,19 +159,22 @@
   catch{fail(s,"Could not start recording.");}
  };
  el("cancelMic").onclick=close;
- el("sendMic").onclick=async()=>{
-  const s=session;if(!s?.heard)return;
-  live.pause();voice.pause();el("sendMic").disabled=el("cancelMic").disabled=true;
+ el("sendMic").onclick=()=>send(false);
+ el("stillOnly").onclick=()=>send(true);
+ async function send(silent){
+  const s=session;if(!s?.frames||(!silent&&!s.heard))return;
+  live.pause();voice.pause();el("stillOnly").disabled=el("sendMic").disabled=el("cancelMic").disabled=true;
   try{
    const bytes=new TextEncoder().encode(JSON.stringify(s.frames));
-   const packet=new Blob([new Uint32Array([bytes.length]),bytes,...s.audio]);
+   const packet=new Blob([new Uint32Array([bytes.length|(silent?0x40000000:0)]),bytes,...(silent?[]:s.audio)]);
    if(packet.size>40000000)throw Error("Clip too large");
-   status.textContent="Sending audio and frames…";
+   status.textContent=silent?"Sending frames only…":"Sending audio and frames…";
    if(!(await upload(1,packet)).ok)throw Error("PC rejected clip");
-   close();say("Saved in References. On your PC, select Review video, check the transcript and add it to your project.");
+   close();say(silent?"Frames saved. Open the video on your PC to inspect the object.":"Saved in References. On your PC, select Review video, check the transcript and add it to your project.");
   }catch(e){status.textContent=e.message;}
-  finally{el("sendMic").disabled=el("cancelMic").disabled=false;}
+  finally{el("sendMic").disabled=!s.heard;el("stillOnly").disabled=el("cancelMic").disabled=false;}
  };
  window.addEventListener("pagehide",close);
  document.addEventListener("visibilitychange",()=>{if(document.hidden&&session?.running)stop(session);});
 })();
+
