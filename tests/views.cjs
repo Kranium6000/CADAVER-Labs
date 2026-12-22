@@ -31,3 +31,8 @@ assert.equal(V.pick(staticRows,18).length,4,"Nearly identical frames must not fi
 const retained=V.pick(rows,12,true);assert.equal(retained.length,12);assert.equal(new Set(retained.map(i=>rows[i].face)).size,6);
 assert.deepEqual(V.pick([],18),[]);
 console.log("Smart capture: six distinct views, sharpness preference, duplicate suppression and bounded selection verified.");
+
+const repeated=staticRows.map(r=>({...r}));
+const distinct={time:1,feature:{quality:.001,vector:Float32Array.from(features[0].vector,v=>v+.028)}};
+repeated.splice(1,0,distinct);
+assert(V.pick(repeated).includes(1),"A distant duplicate cannot end selection before a distinct detail");

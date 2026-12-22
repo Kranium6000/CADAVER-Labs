@@ -49,16 +49,25 @@ const CaptureViews=(()=>{
    const times=rows.map((r,i)=>Number.isFinite(r.time)?r.time:i),span=Math.max(.15,Math.max(...times)-Math.min(...times));
    const q=rows.map(r=>r.feature?.quality||0),max=Math.max(.001,...q),norm=q.map(x=>Math.sqrt(x/max));
    const chosen=[],remain=new Set(rows.map((_,i)=>i));
+   // Update each minimum once per new selection.
+   const nearest=new Float64Array(rows.length).fill(Infinity);
+   const gap=new Float64Array(rows.length).fill(Infinity);
    // Anchor on a clean frame, then favour genuinely different views over adjacent frames.
    for(let j=0;j<limit;j++){
-     let best=-1,score=-Infinity,novelty=0;
+     let best=-1,score=-Infinity;
      for(const i of remain){
-       const visual=chosen.length?Math.min(...chosen.map(k=>distance(rows[i].feature,rows[k].feature))):0;
-       const temporal=chosen.length?Math.min(...chosen.map(k=>Math.abs(times[i]-times[k])/span)):0;
+       if(j){
+         const k=chosen[j-1];
+         nearest[i]=Math.min(nearest[i],distance(rows[i].feature,rows[k].feature));
+         gap[i]=Math.min(gap[i],Math.abs(times[i]-times[k])/span);
+       }
+       const visual=j?nearest[i]:0,temporal=j?gap[i]:0;
+       // A high-ranked duplicate must not hide a distinct, lower-ranked view.
+       if(!force&&j>=4&&visual<.022)continue;
        const rank=chosen.length?(Math.min(1,visual*8)*(.45+.55*norm[i])+.22*norm[i]+.23*Math.sqrt(temporal)):norm[i];
-       if(rank>score){best=i;score=rank;novelty=visual;}
+       if(rank>score){best=i;score=rank;}
      }
-     if(best<0||(!force&&j>=Math.min(4,limit)&&novelty<.022))break;
+     if(best<0)break;
      chosen.push(best);remain.delete(best);
    }
    return chosen.sort((a,b)=>a-b);
@@ -104,3 +113,4 @@ const CaptureViews=(()=>{
  return {describe,distance,pick,pool,recommendFrames};
 })();
 if(typeof module!=="undefined")module.exports=CaptureViews;
+
