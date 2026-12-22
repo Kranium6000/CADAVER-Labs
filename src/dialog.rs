@@ -27,8 +27,12 @@ unsafe extern "system" fn find_owner(hwnd: HWND, data: LPARAM) -> i32 {
     1
 }
 
+fn owner_marker(window: &str) -> Result<String> {
+    Ok(format!("CADAVER LABS [{}]", window.get(..8).ok_or("Missing window ID")?))
+}
+
 pub fn pick(window: &str, kind: &str, name: &str, swedish: bool) -> Result<PathBuf> {
-    let marker = format!("CADAVER [{}]", window.get(..8).ok_or("Missing window ID")?);
+    let marker = owner_marker(window)?;
     let mut owner = Owner {
         marker: &marker,
         hwnd: std::ptr::null_mut(),
@@ -37,7 +41,7 @@ pub fn pick(window: &str, kind: &str, name: &str, swedish: bool) -> Result<PathB
         EnumWindows(Some(find_owner), &mut owner as *mut _ as LPARAM);
     }
     if owner.hwnd.is_null() {
-        return Err("Activate the CADAVER window and try again.".into());
+        return Err((if swedish {"Kunde inte hitta rätt CADAVER LABS-fönster. Öppna projektet igen."} else {"Could not find the matching CADAVER LABS window. Reopen the project."}).into());
     }
     let (label, filter, ext) = match kind {
         "pack-save" => ("Save project package", "CADAVER Project (*.cadaverproject)\0*.cadaverproject\0\0", "cadaverproject"),
@@ -49,7 +53,7 @@ pub fn pick(window: &str, kind: &str, name: &str, swedish: bool) -> Result<PathB
             "Application (*.exe)\0*.exe\0\0",
             "exe",
         ),
-        _ => ("Open model", "OpenSCAD (*.scad)\0*.scad\0\0", "scad"),
+        _ => ("Import .scad", "OpenSCAD (*.scad)\0*.scad\0\0", "scad"),
     };
     let label = if swedish {
         match kind {
@@ -58,7 +62,7 @@ pub fn pick(window: &str, kind: &str, name: &str, swedish: bool) -> Result<PathB
             "new" => "Nytt projekt · Välj en ny SCAD-fil",
             "save" => "Spara STL",
             "slicer" => "Välj slicerprogram (.exe)",
-            _ => "Öppna modell",
+            _ => "Importera .scad",
         }
     } else { label };
     let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<_>>();
@@ -108,4 +112,12 @@ pub fn pick(window: &str, kind: &str, name: &str, swedish: bool) -> Result<PathB
         .position(|&x| x == 0)
         .ok_or("Invalid selection")?;
     Ok(std::ffi::OsString::from_wide(&file[..len]).into())
+}
+
+#[test]
+fn picker_matches_labs_document_title() {
+    let ui = include_str!("../ui/app.js");
+    assert!(ui.contains(r#"document.title = "CADAVER LABS [" + headers["X-Window"].slice(0, 8) + "]";"#));
+    assert_eq!(owner_marker("12345678-abcdef").unwrap(), "CADAVER LABS [12345678]");
+    assert!(owner_marker("").is_err());
 }

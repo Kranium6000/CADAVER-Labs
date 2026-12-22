@@ -1,1 +1,6 @@
-Capture inspection: local frame-quality and visual-diversity ranking on the desktop for all received clips, including older captures; a review contact sheet with editable recommended views; and object inspection with Codex without a transcript. Local HTTP capture samples up to 120 candidates and retains up to 48 views, recommending up to 18; the hosted HTTPS capture client is unchanged. Results distinguish observations, uncertain hypotheses and missing viewpoints or verified measurements. Original video stays on the phone and audio remains local to the PC. No automatic pose reconstruction or pixel-derived dimensions.
+CADAVER Labs 1.0.65
+
+- Fixed Windows file picker ownership for slicer configuration, opening, saving and packages.
+- Capture adjusts sampling to motion and ranks possible displays. Review up to three detail crops alongside their full views. LCD? denotes a visual hint.
+- Inspection pairs nearby speech with selected frames, checks later narration, reports missing views and requests confirmation for legible display readings. Never infer scale from pixels.
+- Import .scad is now in Projects only.

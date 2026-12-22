@@ -322,7 +322,7 @@ function printState(){
  $("savePrint").textContent=exported?"Export again":count>1?"Export "+count+" STL files":"Save STL…";
 }
 $("editBrief").onclick=()=>setStage(0);
-$("openExisting").onclick=()=>$("open").click();
+
 $("printParts").addEventListener("change",printState);
 new MutationObserver(printState).observe($("slicer"),{attributes:true,attributeFilter:["hidden"]});
 new MutationObserver(referenceState).observe($("photos"),{childList:true,subtree:true});
@@ -696,7 +696,7 @@ $("hubGrid").onclick=()=>{hubLayout="grid";saveHubPrefs();renderProjectHub();};
 $("hubList").onclick=()=>{hubLayout="list";saveHubPrefs();renderProjectHub();};
 $("hubOpen").onclick=openSelectedProject;
 $("hubNew").onclick=()=>{closeProjectHub();if(welcome){$("briefInput").focus();return;}$("newProject").click();};
-$("hubImport").onclick=()=>{closeProjectHub();$("open").click();};
+$("hubImport").onclick=()=>{if($("newProject").disabled)return;closeProjectHub();fileAction(()=>load("open"));};
 $("hubPackImport").onclick=()=>{if(!managing){closeProjectHub();fileAction(()=>load("pack-import"));}};
 $("hubPackExport").onclick=()=>{if(!managing){closeProjectHub();exportProjectPackage();}};
 $("hubRename").onclick=()=>{
@@ -803,7 +803,7 @@ $("analyze").onclick=async()=>{
  const data=reviewData();
  if(!data.brief&&!data.notes&&!data.photos.length&&!data.measurements.length)return $("reviewStatus").textContent="Add a brief, notes, measurements or a checked photo first.";
  beginModelWait("Reviewing references…");
- reviewing=true;stepState();$("open").disabled=$("newProject").disabled=true;
+ reviewing=true;stepState();$("newProject").disabled=true;
  $("reviewStatus").textContent="Reviewing references…";
  try{
    const priorEdits=flow.details?.filter(d=>d.edited)||flow.priorEdits;
@@ -817,7 +817,7 @@ $("analyze").onclick=async()=>{
    flow.note=result.note;flow.questions=result.questions;delete flow.previous;
    renderQuestions();await persistFlow();$("reviewStatus").textContent="";$("reviewTitle").scrollIntoView({block:"nearest"});
  }catch(e){$("reviewStatus").textContent=e.message;}
- finally{endModelWait();reviewing=false;stepState();$("open").disabled=$("newProject").disabled=false;}
+ finally{endModelWait();reviewing=false;stepState();$("newProject").disabled=false;}
 };
 $("generate").onclick=async()=>{
  if(project.code!==blankSource&&$("code").value!==project.code.replace(/\r\n?/g,"\n"))return $("reviewStatus").textContent="Apply your code changes in Design first.";

@@ -26,7 +26,43 @@ const CaptureViews=(()=>{
    const detail=energy/Math.max(1,total),focus=lap/Math.max(.0001,energy);
    // Edge concentration + usable contrast, softly penalize clipping (never discard a unique view).
    const quality=clamp(Math.sqrt(detail)*1.75)*clamp(focus*.95)*(.35+.65*(1-exposure))*clamp(1.3-Math.abs(avg-.5));
-   return {quality,vector};
+   // Locate a compact subject against the median border colour.
+   const border=[];
+   for(let x=0;x<w;x++)border.push(lum[x],lum[(h-1)*w+x]);
+   for(let y=1;y<h-1;y++)border.push(lum[y*w],lum[y*w+w-1]);
+   border.sort((a,b)=>a-b);
+   const bg=border[border.length>>1],spread=border[border.length*3>>2]-border[border.length>>2];
+   const mass=new Uint16Array(36);
+   let count=0,x0=w,y0=h,x1=0,y1=0;
+   for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
+     if(Math.abs(lum[y*w+x]-bg)<Math.max(.09,spread*1.6))continue;
+     mass[Math.floor(y*6/h)*6+Math.floor(x*6/w)]++;
+     count++;x0=Math.min(x,x0);x1=Math.max(x,x1);y0=Math.min(y,y0);y1=Math.max(y,y1);
+   }
+   let subject=null;
+   if(spread<.15&&count>w*h*.035&&count<w*h*.58&&x0>2&&y0>2&&x1<w-3&&y1<h-3){
+     subject=[Math.max(0,x0/w-.08),Math.max(0,y0/h-.08),Math.min(1,(x1+1)/w+.08),Math.min(1,(y1+1)/h+.08)];
+   }
+   // Possible LCD: several aligned rows of repeated dark strokes on a pale strip.
+   // This is a ranking hint, never a numeric reading.
+   let panel=null,best=0;
+   for(let y=2;y<h-8;y+=2)for(let x=2;x<w-25;x+=3){
+     let hits=0,strength=0;
+     for(let j=0;j<7;j++){
+       let strokes=0,light=0;
+       for(let i=0;i<24;i++){
+         const k=(y+j)*w+x+i,d=lum[k]-lum[k+1];
+         if(d>.22){strokes++;strength+=d}
+         if(lum[k]>.46)light++;
+       }
+       if(strokes>=3&&strokes<=7&&light>=12)hits++;
+     }
+     if(hits>=5&&strength>best){
+       best=strength; panel=[Math.max(0,(x-13)/w),Math.max(0,(y-12)/h),Math.min(1,(x+38)/w),Math.min(1,(y+19)/h)];
+     }
+   }
+   return {quality,vector,subject,panel,mass:subject?mass:null};
+
  }
  function from(source){
    const canvas=document.createElement("canvas");canvas.width=canvas.height=96;
@@ -38,7 +74,8 @@ const CaptureViews=(()=>{
    let sum=0,w=0;
    for(let i=0;i<a.vector.length;i++){
      const tile=Math.floor(i/5),x=tile%6,y=Math.floor(tile/6);
-     const weight=1+(x>=1&&x<=4&&y>=1&&y<=4?1.4:0);
+     const focus=a.mass&&b.mass&&!a.mass[tile]&&!b.mass[tile] ? .25 : 1;
+     const weight=focus*(1+(x>=1&&x<=4&&y>=1&&y<=4?1.4:0));
      sum+=weight*(a.vector[i]-b.vector[i])**2;w+=weight;
    }
    return Math.sqrt(sum/w);
@@ -64,7 +101,8 @@ const CaptureViews=(()=>{
        const visual=j?nearest[i]:0,temporal=j?gap[i]:0;
        // A high-ranked duplicate must not hide a distinct, lower-ranked view.
        if(!force&&j>=4&&visual<.022)continue;
-       const rank=chosen.length?(Math.min(1,visual*8)*(.45+.55*norm[i])+.22*norm[i]+.23*Math.sqrt(temporal)):norm[i];
+       const boost=rows[i].feature?.panel?.length ? .14*norm[i] : 0;
+       const rank=boost+(chosen.length?(Math.min(1,visual*8)*(.45+.55*norm[i])+.22*norm[i]+.23*Math.sqrt(temporal)):norm[i]);
        if(rank>score){best=i;score=rank;}
      }
      if(best<0)break;
@@ -72,32 +110,55 @@ const CaptureViews=(()=>{
    }
    return chosen.sort((a,b)=>a-b);
  }
- function encode(source,size,quality){
+ function encode(source,size,quality,box=[0,0,1,1]){
    const w=source.videoWidth||source.width,h=source.videoHeight||source.height;
-   const k=Math.min(1,size/Math.max(w,h)),canvas=document.createElement("canvas");
-   canvas.width=Math.max(1,Math.round(w*k));canvas.height=Math.max(1,Math.round(h*k));
-   canvas.getContext("2d").drawImage(source,0,0,canvas.width,canvas.height);
+   const sw=(box[2]-box[0])*w,sh=(box[3]-box[1])*h;
+   const k=Math.min(1,size/Math.max(sw,sh)),canvas=document.createElement("canvas");
+   canvas.width=Math.max(1,Math.round(sw*k));canvas.height=Math.max(1,Math.round(sh*k));
+   canvas.getContext("2d").drawImage(source,w*box[0],h*box[1],sw,sh,0,0,canvas.width,canvas.height);
    return canvas.toDataURL("image/jpeg",quality);
  }
+ function interval(change){return change > .035 ? .2 : change > .012 ? .36 : .75}
  function pool(){
-   let rows=[];
+   let rows=[],last=null;
    return {
      add(source,time){
        const feature=from(source);
        const previous=rows[rows.length-1];
-       if(previous&&time-previous.time<.9&&distance(feature,previous.feature)<.008&&feature.quality<=previous.feature.quality*1.12)return;
+       const delay=interval(last?distance(feature,last):1);last=feature;
+       if(previous&&time-previous.time<.9&&distance(feature,previous.feature)<.008&&feature.quality<=previous.feature.quality*1.12&&!feature.panel)return delay;
        let image=encode(source,1280,.82);
        if(image.length>260000)image=encode(source,1024,.75);
        if(image.length>260000)image=encode(source,800,.66);
        if(image.length>260000)image=encode(source,640,.60);
-       rows.push({feature,time:+time.toFixed(2),image,thumb:encode(source,180,.76)});
+       const box=feature.panel||feature.subject;
+       let detail=null;
+       if(box&&(box[2]-box[0])*(box[3]-box[1])<.77){
+         const jpeg=encode(source,1050,.86,box);
+         if(jpeg.length<=240000)detail={image:jpeg,thumb:encode(source,180,.78,box),crop:true};
+       }
+       rows.push({feature,detail,displayHint:!!feature.panel,time:+time.toFixed(2),image,thumb:encode(source,180,.76)});
        // Bound memory during long recordings; keep diverse views and alternatives.
        if(rows.length>64)rows=pick(rows,48,true).map(i=>rows[i]);
+       return delay;
      },
      finish(){
-       if(rows.length>48)rows=pick(rows,48,true).map(i=>rows[i]);
-       const recommended=new Set(pick(rows,18));
-       return rows.map(({feature,...r},i)=>({...r,recommended:recommended.has(i)}));
+       const limit=rows.some(r=>r.detail)?45:48;
+       if(rows.length>limit)rows=pick(rows,limit,true).map(i=>rows[i]);
+       const selected=pick(rows,18);
+       const details=selected.filter(i=>rows[i].detail).sort((a,b)=>
+         Number(rows[b].displayHint)-Number(rows[a].displayHint)||rows[b].feature.quality-rows[a].feature.quality);
+       const closeups=[];
+       for(const i of details){
+         if(closeups.length===3)break;
+         if(closeups.every(k=>distance(rows[k].feature,rows[i].feature)>.022))closeups.push(i);
+       }
+       const recommended=new Set(pick(rows,18-closeups.length));
+       return rows.flatMap(({feature,detail,...r},i)=>{
+         const result=[{...r,recommended:recommended.has(i)}];
+         if(detail&&closeups.includes(i)&&recommended.has(i))result.push({...detail,time:r.time,displayHint:r.displayHint,recommended:true});
+         return result;
+       });
      }
    };
  }
@@ -110,7 +171,24 @@ const CaptureViews=(()=>{
    }));
    return pick(rows,18);
  }
- return {describe,distance,pick,pool,recommendFrames};
+ function links(frames,text){
+   const links=[];
+   for(const line of text.split("\n")){
+     const m=line.match(/^\[(\d+(?:[.,]\d+)?)s\]\s*(.+)/);
+     if(!m||!frames.length)continue;
+     const time=Number(m[1].replace(",","."));
+     if(!Number.isFinite(time)||time>300)continue;
+     let index=-1,score=Infinity;
+     frames.forEach((f,i)=>{
+       const delta=Math.abs(f.time-time);
+       const rank=delta-(f.displayHint ? .6 : 0)-(f.crop ? .1 : 0);
+       if(delta<=2.5&&rank<score){score=rank;index=i}
+     });
+     links.push({time,index});
+   }
+   return links;
+ }
+ return {describe,distance,pick,pool,recommendFrames,interval,links};
 })();
 if(typeof module!=="undefined")module.exports=CaptureViews;
 

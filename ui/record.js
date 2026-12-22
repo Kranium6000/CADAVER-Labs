@@ -39,8 +39,8 @@
  }
  function still(s){
   if(!live.videoWidth||live.readyState<2)return;
-  s.pool.add(live,s.count/16000);
-  s.next=s.count+8000;
+  const delay=s.pool.add(live,s.count/16000);
+  s.next=s.count+Math.round(16000*delay);
  }
  function stop(s){
   if(s!==session||!s.running)return;

@@ -2768,7 +2768,7 @@ $("reload").onclick = () => {
     fileAction(() => load("init"));
 };
 setInterval(async () => {
-  if (checking || !revision || busy || document.hidden || $("open").disabled) return;
+  if (checking || !revision || busy || document.hidden || $("newProject").disabled) return;
   checking = true;
   const doc = project;
   try {
@@ -3160,7 +3160,7 @@ async function load(route,options={}){
 }
 async function fileAction(action) {
   cancelTests();
-  const buttons = ["open", "newProject", "export", "slicer","printer","sliceApp","settingsButton","printSetup"].map($);
+  const buttons = ["newProject", "export", "slicer","printer","sliceApp","settingsButton","printSetup"].map($);
   if (buttons.some((b) => b.disabled)) return;
   buttons.forEach((b) => (b.disabled = true));
   try {
@@ -3171,7 +3171,7 @@ async function fileAction(action) {
     buttons.forEach((b) => (b.disabled = false));
   }
 }
-$("open").onclick = () => fileAction(() => load("open"));
+
 $("tool").onclick = () => {
   $("source").hidden = true;
   $("tools").hidden = !$("tools").hidden;
@@ -3265,7 +3265,7 @@ if(bridge) {
   panel.oncancel=e=>{if(updating)e.preventDefault()};
   $("dismissUpdate").onclick=()=>{if(!updating)panel.close()};
   $("install").onclick=async()=>{
-    if(updating || busy || pendingTurn || reviewing || $("videoReview").open || $("editBox").open || !project || $("open").disabled) {
+    if(updating || busy || pendingTurn || reviewing || $("videoReview").open || $("editBox").open || !project || $("newProject").disabled) {
       $("updateStatus").textContent="Finish the current operation first."; return;
     }
     updating=true;
@@ -3765,7 +3765,7 @@ async function requestRevision(demo,fromReview=false){
   };
   pendingTurn=true;
   beginModelWait(demo?"Preparing local example…":request.code===blankSource?"Generating model with Codex…":"Revising model with Codex…");
-  const keys=["open","newProject","submitTurn","demoRun","apply","promptText","inspectSend","pair"];
+  const keys=["newProject","submitTurn","demoRun","apply","promptText","inspectSend","pair"];
   keys.forEach(id=>$(id).disabled=true);
   $("submitTurn").textContent=demo?"Preparing local example…":"Sending…";
   report("pending",demo?"Preparing local example…":"Waiting for Codex…");
@@ -3986,7 +3986,10 @@ async function reviewVideo(id,data){
  let measurementField=text;
  text.onfocus=()=>{measurementField=text;};brief.onfocus=()=>{measurementField=brief;};
  text.oninput=brief.oninput=()=>{save();update();};
- const preview=i=>{const f=data.frames[i];if(!f)return;$("videoStill").src=f.image;$("viewTime").textContent=f.time.toFixed(1)+" s";};
+ const frameLabel=f=>f.time.toFixed(1)+" s"+
+   (f.crop?(Locale.language==="sv"?" · Utsnitt":" · Crop"):"")+
+   (f.displayHint?(Locale.language==="sv"?" · Möjlig display":" · Possible display"):"");
+ const preview=i=>{const f=data.frames[i];if(!f)return;$("videoStill").src=f.image;$("viewTime").textContent=frameLabel(f);};
  const buttons=$("videoFrames");buttons.replaceChildren();
  let showAll=false;
  function filterViews(){
@@ -4013,7 +4016,7 @@ async function reviewVideo(id,data){
    if(selected.size>24)status.textContent+=" · Deselect frames to continue.";
  }
  data.frames.forEach((f,i)=>{
-  const b=add(buttons,"button","");add(b,"img","").src=f.thumb;add(b,"span",f.time.toFixed(1)+" s");
+  const b=add(buttons,"button","");add(b,"img","").src=f.thumb;add(b,"span",f.time.toFixed(1)+" s"+(f.crop?" ⊕":"")+(f.displayHint?" LCD?":""));
   b.setAttribute("aria-pressed",selected.has(i));
   if(recommended.includes(i))b.title="Recommended view";
   b.onmouseenter=b.onfocus=()=>preview(i);
@@ -4031,7 +4034,8 @@ async function reviewVideo(id,data){
   const match=text.value.slice(0,text.selectionStart).split("\n").pop().match(/\[([\d.]+)s\]/);
   if(!match)return;
   const t=+match[1];
-  const i=data.frames.reduce((best,f,i)=>Math.abs(f.time-t)<Math.abs(data.frames[best].time-t)?i:best,0);
+  const link=CaptureViews.links(data.frames,match[0]+" _")[0];
+  const i=link&&link.index>=0?link.index:data.frames.reduce((best,f,i)=>Math.abs(f.time-t)<Math.abs(data.frames[best].time-t)?i:best,0);
   if(buttons.children[i].hidden){showAll=true;filterViews();}
   preview(i);buttons.children[i].scrollIntoView({block:"nearest",inline:"center"});
  };
@@ -4086,7 +4090,10 @@ async function reviewVideo(id,data){
      await prepareAudio(id,active);if(!active())return;
      $("speechPhase").textContent="Transcribing locally…";
    }
-   if(!local)draftJob=trackedCall("lab-brief",{id,transcript:text.value,frames:[...selected].sort((a,b)=>a-b)},phase=>{
+   const ordered=[...selected].sort((a,b)=>a-b);
+   const nearby=CaptureViews.links(ordered.map(i=>data.frames[i]),text.value)
+     .map(({time,index})=>({speechSeconds:time,frameIndex:index<0?null:ordered[index]}));
+   if(!local)draftJob=trackedCall("lab-brief",{id,transcript:text.value,frames:ordered,nearby},phase=>{
      if(!active())return;
      $("speechPhase").textContent=jobPhases[phase]||"Could not confirm cancellation. Try again.";
      $("manualSpeech").disabled=phase==="saving"||phase==="cancelled";
@@ -4435,7 +4442,7 @@ function commands(){
  const loaded=project&&!welcome&&!projectLoad;
  const ready=loaded&&!busy&&!pendingTurn&&!reviewing&&!!previousFull;
  return [
- ["Projects","",()=>openProjectHub(),true],["Open SCAD","",()=>$( "open").click(),true],
+ ["Projects","",()=>openProjectHub(),true],
  ["Import project package","",()=>fileAction(()=>load("pack-import")),!busy&&!pendingTurn&&!reviewing],
  ["Export project package","",exportProjectPackage,loaded&&!busy&&!pendingTurn&&!reviewing],
  ["Save workspace","Ctrl+S",async()=>{await persistFlow();await saveSessionNow(true);},loaded],

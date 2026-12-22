@@ -389,7 +389,8 @@ References|Underlag
 Design|Design
 New|Nytt
 New project|Nytt projekt
-Open SCAD|Öppna SCAD
+Import .scad|Importera .scad
+Open the original .scad file in place without copying it.|Öppnar .scad-filen på sin ursprungliga plats utan att kopiera den.
 Open an existing SCAD|Öppna befintlig SCAD
 Tools|Verktyg
 Code|Kod
@@ -414,13 +415,13 @@ Project name|Projektnamn
 Suggested from your brief|Föreslås utifrån beskrivningen
 Your projects will appear here.|Dina projekt visas här.
 Choose where to save your project next. The filename becomes the project name.|Välj var du vill spara projektet i nästa steg. Filnamnet blir projektets namn.
-Project unavailable. Locate the file using Open SCAD.|Projektet är inte tillgängligt. Leta upp filen med Öppna SCAD.
+Project unavailable. Locate the file using Import .scad.|Projektet är inte tillgängligt. Leta upp filen med Importera .scad.
 Discard this unsaved brief?|Kasta den osparade beskrivningen?
 Enter a project name.|Ange ett projektnamn.
 Continue →|Fortsätt →
 Save & continue →|Spara och fortsätt →
 Continue to References →|Fortsätt till underlag →
-Next, choose a filename for your new SCAD project. You can reopen it later with Open SCAD.|Välj ett filnamn för ditt nya SCAD-projekt i nästa steg. Du kan öppna det igen med Öppna SCAD.
+Next, choose a filename for your new SCAD project. You can reopen it later with Import .scad.|Välj ett filnamn för ditt nya SCAD-projekt i nästa steg. Du kan öppna det igen med Importera .scad.
 Your brief and notes are stored locally for this file.|Beskrivningen och anteckningarna sparas lokalt för den här filen.
 Describe the part in one sentence to continue.|Beskriv delen med en mening för att fortsätta.
 Choose a new .scad filename to continue. Your description is still here.|Välj ett nytt .scad-filnamn för att fortsätta. Beskrivningen finns kvar.

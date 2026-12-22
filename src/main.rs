@@ -411,7 +411,7 @@ impl Project {
                 } else if route=="recent" {
                     let wanted=PathBuf::from(v["id"].as_str().ok_or("Missing project")?);
                     recent_projects(None).into_iter().find(|p|*p==wanted)
-                        .filter(|p|p.is_file()).ok_or("Project unavailable. Locate the file using Open SCAD.")?
+                        .filter(|p|p.is_file()).ok_or("Project unavailable. Locate the file using Import .scad.")?
                 } else if route == "open" {
                     pick(&self.window, "open", "",swedish)?
                 } else {

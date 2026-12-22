@@ -36,3 +36,25 @@ const repeated=staticRows.map(r=>({...r}));
 const distinct={time:1,feature:{quality:.001,vector:Float32Array.from(features[0].vector,v=>v+.028)}};
 repeated.splice(1,0,distinct);
 assert(V.pick(repeated).includes(1),"A distant duplicate cannot end selection before a distinct detail");
+
+assert(V.interval(.06)<V.interval(.002));
+assert.deepEqual(V.links([{time:1},{time:1.3,displayHint:true}], "[1.0s] 12 mm\n[8.3s] height"),[{time:1,index:1},{time:8.3,index:-1}]);
+const pixels=new Uint8ClampedArray(96*96*4);
+function rect(x,y,w,h,l){
+ for(let j=y;j<y+h;j++)for(let i=x;i<x+w;i++)pixels.fill(l,(j*96+i)*4,(j*96+i)*4+3);
+}
+const sample={data:pixels,width:96,height:96};
+assert(!V.describe(sample).panel);
+rect(20,25,56,46,220);
+assert(V.describe(sample).subject);
+assert(!V.describe(sample).panel);
+for(let x=34;x<62;x+=5)rect(x,40,2,12,10);
+assert(V.describe(sample).panel);
+global.document={createElement:()=>({getContext:()=>({drawImage(){},getImageData(){return sample}}),toDataURL:()=>"jpeg"})};
+const pool=V.pool();
+for(let i=0;i<80;i++)pool.add({width:1920,height:1080},i);
+const result=pool.finish();
+assert(result.some(f=>f.crop&&f.displayHint&&f.recommended));
+assert(result.length<=48&&result.filter(f=>f.recommended).length<=18);
+assert(result.every((f,i)=>!f.crop||result[i-1].time===f.time));
+delete global.document;

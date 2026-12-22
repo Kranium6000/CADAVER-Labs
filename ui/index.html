@@ -777,8 +777,7 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
       <path d="M44 0H60L64 4V10L61 13L65 16V22L61 26H44ZM51 6V10H57V6ZM51 16V20H58V16Z"/>
       <path d="M87 0V6H74V10H83L87 14V22L83 26H67V20H80V16H71L67 12V4L71 0Z"/>
     </svg>
-    </div></div><button id="projectsButton" data-icon="M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v7H3z M14 15h7v7h-7z">Projects</button><button id="newProject">New</button><button id="open" data-icon="M2 18V5h7l3 3h10v10z M2 11h20">Open SCAD</button
-    ><button id="tool" data-icon="M3 6h18M3 12h18M3 18h18M8 3v6M16 9v6M9 15v6">
+    </div></div><button id="projectsButton" data-icon="M3 4h7v7H3z M14 4h7v7h-7z M3 15h7v7H3z M14 15h7v7h-7z">Projects</button><button id="newProject">New</button><button id="tool" data-icon="M3 6h18M3 12h18M3 18h18M8 3v6M16 9v6M9 15v6">
       Tools</button
     ><button id="edit" data-icon="M7 6l-6 6 6 6M17 6l6 6-6 6M14 3l-4 18">
       Code</button
@@ -856,7 +855,7 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
 <div id="workflow" hidden>
 <section id="start">
 <nav id="projectRail"><h2>Recent projects</h2><button id="emptyBrief">＋ New project</button>
-<button id="openExisting">Open SCAD</button>
+
 <input id="projectSearch" type="search" placeholder="Search projects" aria-label="Search projects" autocomplete="off">
 <label class="archive-toggle"><input type="checkbox" id="showArchived"> Archived only</label>
 <div id="projectList" data-verbatim></div><button id="manageProjects">Browse all projects →</button>
@@ -1105,7 +1104,7 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
 <dialog id="projectHub" aria-labelledby="hubTitle">
   <div class="hub-header">
     <div><h2 id="hubTitle">Projects</h2><p id="hubSummary" data-verbatim></p></div>
-    <div class="hub-actions"><button id="hubImport" data-icon="M2 18V5h7l3 3h10v10z M2 11h20">Open SCAD</button><button id="hubPackImport">Import package</button><button id="hubNew" class="hub-primary">＋ New project</button><button id="hubClose" aria-label="Close projects" title="Close projects">×</button></div>
+    <div class="hub-actions"><button id="hubImport" title="Open the original .scad file in place without copying it." data-icon="M2 18V5h7l3 3h10v10z M2 11h20">Import .scad</button><button id="hubPackImport">Import package</button><button id="hubNew" class="hub-primary">＋ New project</button><button id="hubClose" aria-label="Close projects" title="Close projects">×</button></div>
   </div>
   <div class="hub-toolbar">
     <input id="hubSearch" type="search" placeholder="Search projects or labels" aria-label="Search projects or labels" autocomplete="off">

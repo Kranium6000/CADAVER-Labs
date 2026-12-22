@@ -914,8 +914,10 @@ const fs=require("fs"), assert=require("node:assert/strict");
     assert(!await p.isVisible("#projectLoading"));
     // Cancelling the native file chooser must release the loading state.
     await p.route("**/open",r=>r.fulfill({status:400,body:"Cancelled"}),{times:1});
-    await p.click("#open");
-    await p.waitForFunction(()=>projectLoad===null&&!$("open").disabled);
+    assert.equal(await p.locator("#open,#openExisting").count(),0);
+    await p.click("#projectsButton");
+    await p.click("#hubImport");
+    await p.waitForFunction(()=>projectLoad===null&&!$("newProject").disabled);
     assert(!await p.isVisible("#projectLoading"));
     assert.equal(await p.evaluate(()=>project.name),"Handle");
     // Catalog management is available directly from Design, without a project dropdown.
