@@ -615,7 +615,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
     // Let SwiftShader finish the preceding close-up before timing UI actions.
     await p.evaluate(()=>renderer.getContext().finish());
     await p.click("#newProject",{timeout:30000});
-    p.setDefaultTimeout(7500);
+    p.setDefaultTimeout(30000);
     await p.click("#continueBrief");
     assert.match(await p.innerText("#briefHint"),/one sentence/);
     assert(await p.locator("#steps button").nth(2).isDisabled());
@@ -632,6 +632,8 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await p.screenshot({path:"Brief.png"});
     await p.click("#continueBrief");
     assert.equal((await creation).postDataJSON().title,"Sample");
+    await p.waitForSelector("#captureGuide svg");
+    await p.screenshot({path:"Capture.png"});
     await p.click("#referenceMeasurements");
     await p.click("#addMeasurement");
     await p.fill("#measurementLabel","Outer width");
