@@ -492,7 +492,7 @@ impl Project {
                 } else {
                     c.output().map_err(Into::into)
                 };
-                let _ = fs::remove_file(src);
+                let _source_guard = ExportSource(src.clone());
                 if output.is_err() { let _ = fs::remove_file(&target); }
                 let out = output?;
                 let data = fs::read(&target);
@@ -511,6 +511,8 @@ impl Project {
                         *limit=size[axis].as_f64().filter(|x| (1.0..=10000.0).contains(x)).ok_or("Invalid build volume")? as f32;
                     }
                 }
+                // Only export meshes need repair. Never change the project or preview.
+                let data = printable_mesh(data, swedish, || rerender_cgal(&c))?;
                 let warnings = check_volume(&data,bounds,swedish)?;
                 if !warnings.is_empty() && v["accept"] != true {
                     return Ok(json!({"warning":warnings}).to_string().into_bytes());
@@ -557,6 +559,107 @@ impl Project {
         }
     }
 }
+// Keep the temporary SCAD available for a second evaluation with exactly
+// the same -D arguments, relative imports and working directory.
+struct ExportSource(PathBuf);
+impl Drop for ExportSource {
+    fn drop(&mut self) { let _ = fs::remove_file(&self.0); }
+}
+
+fn rerender_cgal(original: &Command) -> Result<Vec<u8>> {
+    let mut retry = command(original.get_program());
+    if let Some(dir) = original.get_current_dir() { retry.current_dir(dir); }
+    let file = std::env::temp_dir().join(format!("{}-retry.stl", nonce()));
+    let _guard = ExportSource(file.clone());
+    let mut args = original.get_args();
+    while let Some(arg) = args.next() {
+        if arg == "--backend" {
+            args.next().ok_or("Missing backend")?;
+            retry.args(["--backend", "CGAL"]);
+        } else if arg == "-o" {
+            args.next().ok_or("Missing output")?;
+            retry.arg("-o").arg(&file);
+        } else {
+            retry.arg(arg);
+        }
+    }
+    let out = retry.output()?;
+    if !out.status.success() || String::from_utf8_lossy(&out.stderr).contains("ERROR:") {
+        return Err("Alternate render failed".into());
+    }
+    Ok(fs::read(file)?)
+}
+
+fn vertices(t: &[u8]) -> [[f64;3];3] {
+    std::array::from_fn(|i| std::array::from_fn(|j| {
+        let k = 12 + i*12 + j*4;
+        f32::from_le_bytes(t[k..k+4].try_into().unwrap()) as f64
+    }))
+}
+
+// A repeated vertex cannot enclose any surface. Never round coordinates,
+// weld nearby parts, bridge a hole or discard a small disconnected solid.
+fn strip_collapsed(data: &mut Vec<u8>) {
+    let mut to = 84;
+    for from in (84..data.len()).step_by(50) {
+        let [a,b,c] = vertices(&data[from..from+50]);
+        if a==b || b==c || c==a { continue; }
+        if to != from { data.copy_within(from..from+50, to); }
+        to += 50;
+    }
+    data.truncate(to);
+    data[80..84].copy_from_slice(&(((to-84)/50) as u32).to_le_bytes());
+}
+
+struct Shape {
+    lo:[f64;3], hi:[f64;3], area:f64, volume:f64,
+}
+fn shape(data:&[u8])->Shape {
+    let mut m=Shape{lo:[f64::INFINITY;3],hi:[f64::NEG_INFINITY;3],area:0.,volume:0.};
+    let origin=vertices(&data[84..134])[0];
+    for t in data[84..].chunks_exact(50) {
+        let [a,b,c]=vertices(t);
+        let mut squared=0.;
+        for i in 0..3 {
+            m.lo[i]=m.lo[i].min(a[i]).min(b[i]).min(c[i]);
+            m.hi[i]=m.hi[i].max(a[i]).max(b[i]).max(c[i]);
+            let (j,k)=((i+1)%3,(i+2)%3);
+            let normal=(b[j]-a[j])*(c[k]-a[k])-(b[k]-a[k])*(c[j]-a[j]);
+            squared+=normal*normal;
+            m.volume+=(a[i]-origin[i])*normal/6.;
+        }
+        m.area+=squared.sqrt()/2.;
+    }
+    m
+}
+fn comparable(a:&Shape,b:&Shape)->bool {
+    (0..3).all(|i| (a.lo[i]-b.lo[i]).abs()<=0.001 && (a.hi[i]-b.hi[i]).abs()<=0.001)
+        && b.volume>0. && (a.volume-b.volume).abs()<=a.volume.abs()*0.0001
+        && (a.area-b.area).abs()<=a.area*0.0001
+}
+fn printable_mesh(mut data:Vec<u8>,swedish:bool,retry:impl FnOnce()->Result<Vec<u8>>)->Result<Vec<u8>> {
+    // This pass checks the edge graph separately from printer size.
+    let closed=|bytes:&[u8]| -> Result<bool> {
+        Ok(check_volume(bytes,[f32::INFINITY;3],false)?.is_empty())
+    };
+    if closed(&data)? {return Ok(data);}
+    let before=shape(&data);
+    strip_collapsed(&mut data);
+    if data.len()>=134 && closed(&data)? && comparable(&before,&shape(&data)) {
+        return Ok(data);
+    }
+    if let Ok(mut other)=retry() {
+        if let Ok(valid)=closed(&other) {
+            if !valid {strip_collapsed(&mut other);}
+            if other.len()>=134 && (valid || closed(&other)?) && comparable(&before,&shape(&other)) {
+                return Ok(other);
+            }
+        }
+    }
+    Err((if swedish {"Kunde inte reparera modellen utan risk för formändringar. Ingen STL sparades. Projektet är oförändrat."}
+        else {"Could not verify a repair without changing the shape. No STL saved. Your project is unchanged."}).into())
+}
+
 fn check(data: &[u8]) -> Result<String> {check_volume(data,[250.0;3],false)}
 fn check_volume(data:&[u8],bounds:[f32;3],swedish:bool)->Result<String>{
     use std::collections::HashMap;
@@ -588,7 +691,7 @@ fn check_volume(data:&[u8],bounds:[f32;3],swedish:bool)->Result<String>{
         }
     }
     let mut msg = String::new();
-    if edges.values().any(|e| *e != (2, 0)) {
+    if edges.iter().any(|((a,b),e)| a==b || *e != (2, 0)) {
         msg.push_str("Open, non-manifold or inconsistently oriented edges. ")
     }
     for i in 0..3 {
@@ -973,4 +1076,63 @@ fn owned_process_tree_is_reaped_on_exit() {
         result
     };
     assert_eq!(result,WAIT_OBJECT_0,"Owned child survived backend exit");
+}
+
+#[cfg(test)]
+mod repair_tests {
+    use super::*;
+    fn tetra() -> Vec<u8> {
+        let mut bytes=vec![0;84];
+        bytes[80]=4;
+        let o=[0f32;3];let x=[1.,0.,0.];let y=[0.,1.,0.];let z=[0.,0.,1.];
+        for tri in [[o,y,x],[o,x,z],[o,z,y],[x,y,z]] {
+            bytes.extend([0;12]);
+            for n in tri.into_iter().flatten(){bytes.extend(n.to_le_bytes());}
+            bytes.extend([0;2]);
+        }
+        bytes
+    }
+    #[test]
+    fn unchanged_or_strip_collapsed() {
+        let good=tetra();
+        assert_eq!(printable_mesh(good.clone(),false,||panic!()).unwrap(),good);
+        let mut bad=good.clone();bad.extend([0;50]);bad[80]=5;
+        assert_eq!(printable_mesh(bad,false,||panic!()).unwrap(),good);
+    }
+    #[test]
+    fn retry_revalidates_geometry() {
+        let good=tetra();
+        let mut bad=good.clone();
+        bad[96..132].rotate_left(12);
+        // Reverse one face through the origin without moving any vertices.
+        bad[96..120].rotate_left(12);
+        assert!(check(&bad).unwrap().contains("edges"));
+        let repaired=printable_mesh(bad.clone(),false,||Ok(good.clone())).unwrap();
+        assert_eq!(repaired,good);
+        assert!(check_volume(&repaired,[0.5;3],false).unwrap().contains("build volume"));
+        let mut moved=good.clone();
+        for t in moved[84..].chunks_exact_mut(50){
+            for pt in t[12..48].chunks_exact_mut(12){
+                let x=f32::from_le_bytes(pt[..4].try_into().unwrap());
+                pt[..4].copy_from_slice(&(x+1.).to_le_bytes());
+            }
+        }
+        assert!(printable_mesh(bad.clone(),false,||Ok(moved)).is_err());
+        assert!(printable_mesh(bad.clone(),false,||Ok(bad)).is_err());
+        assert!(printable_mesh(vec![],false,||panic!()).is_err());
+    }
+    #[cfg(windows)]
+    #[test]
+    fn actual_alternate_backend_preserves_parameters() {
+        let exe=PathBuf::from("OpenSCAD-2026.12.14-x86-64/openscad.com");
+        if !exe.exists(){assert!(std::env::var_os("GITHUB_ACTIONS").is_none());return;}
+        let src=std::env::temp_dir().join(format!("{}.scad",nonce()));
+        let _guard=ExportSource(src.clone());
+        fs::write(&src,"w=3; difference(){cube([w,10,5]);translate([3,5,-1]) cylinder(r=1,h=7,$fn=32);}").unwrap();
+        let mut cmd=command(exe);
+        cmd.args(["--backend","Manifold","--export-format","binstl","-o","ignored.stl","-D","w=12"]).arg(src);
+        let data=rerender_cgal(&cmd).unwrap();
+        assert!(check(&data).unwrap().is_empty());
+        assert_eq!(shape(&data).hi,[12.,10.,5.]);
+    }
 }

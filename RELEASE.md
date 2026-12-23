@@ -1,5 +1,3 @@
-CADAVER Labs 1.0.67
+CADAVER Labs 1.0.68
 
-References now guides you through phone pairing, keyframe selection, automatic local transcription, inspection and adding findings to your notes. Use the arrow keys to browse available stills. The original film stays on the phone. Capture cues respect reduced motion.
-
-Each marked point can carry its own instruction. Click a numbered point or its entry to edit the note. Photo annotations also have independent numbered text fields.
+STL export now removes collapsed triangles when necessary and retries edge failures with CGAL using the same source and parameters. The result must pass edge, bounds, surface area and volume checks. If no repair can be verified, export stops before writing the file. Printer size checks remain separate.
