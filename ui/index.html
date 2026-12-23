@@ -1170,14 +1170,24 @@ body:has(dialog[open]) #captureGuide svg{animation:none}
 #photos .clipCard.used::after{content:"✓";color:#92dfc3}
 #photos .clipCard small{display:block;color:#a6d9d3}
 #clipSteps,#frameMoves{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
-#clipSteps{position:sticky;top:0;background:#19191b;z-index:5;padding:8px 0;border-bottom:1px solid #39393b}
+#refs #analyze.primary:not(.guided){background:#29292b;border-color:#514b48;color:#e3dbcf}
+#refs :is(#captureNow,.clipCard).guided{background:#392924;color:#fff4e8}
+#refs .clipCard.guided{background:#253141}
+#clipSteps{flex:none;background:#19191b;padding:8px 0;border-bottom:1px solid #39393b}
 #clipSteps button{flex:1;font-size:13px;padding:8px 4px;min-width:105px}
 #clipSteps button[aria-current=step]{background:#263b39;color:#a2e8d3;border-color:#639e94}
-#videoReview :is(h3,details,#draftBrief){scroll-margin-top:100px}
+#videoReview :is(h3,details,#draftBrief){scroll-margin-top:8px}
 #videoFrames button[aria-pressed=true]:after{content:"✓";position:absolute;top:3px;right:3px;color:#0f2522;background:#90e1c4;border-radius:50%;width:19px;height:19px;font:bold 14px/19px system-ui}
 #videoFrames button.currentStill{outline:2px solid #abcbff;outline-offset:-3px}
 #videoReview #videoFrames button[aria-pressed=true]{border-color:#65a896;background:#223431}
-#videoReview{max-height:92vh;overflow:auto;scrollbar-gutter:stable}
+#videoReview[open]{display:flex;flex-direction:column;max-height:92vh;overflow:hidden}
+#clipHeader{display:flex;align-items:center;justify-content:space-between;flex:none}
+#clipHeader h2{margin:0;font-size:19px}
+#clipContent{min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 10px 6px 4px;scrollbar-gutter:stable}
+#clipGuide{flex:none;margin:8px 0 0;padding:9px 12px}
+#clipContent #reportStart{border-top:1px solid #444;padding-top:12px}
+#clipContent #briefText{margin-bottom:10px}
+@media(max-height:680px){#clipGuide{font-size:12px;padding:5px 8px}#clipGuide strong{display:inline;margin-right:6px}#videoReview[open]{max-height:97vh;padding:10px!important}}
 #videoReview #frameMoves button{padding:5px 13px}
 #pointList{max-height:175px;overflow:auto}
 #pinEditor{position:absolute;z-index:14;display:grid;grid-template-columns:1fr auto;gap:6px;width:min(280px,95%);padding:10px;border:1px solid #bd705e;border-radius:10px;background:#242427;box-shadow:0 6px 25px #0007}
@@ -1200,10 +1210,10 @@ body:has(dialog[open]) #captureGuide svg{animation:none}
 #videoReview #viewTime{position:absolute;bottom:8px;left:8px;padding:4px 8px;border-radius:4px;background:#171719c9;color:ivory;font-size:12px;font-variant-numeric:tabular-nums}
 #videoReview p{font-size:13px;color:#d1c7bb}
 </style>
-<button id="exitVideo" style="float:right">Close</button><h2>Inspect capture</h2><div class="guide" id="clipGuide" role="status"></div>
+<div id="clipHeader"><h2>Inspect capture</h2><button id="exitVideo">Close</button></div><div class="guide" id="clipGuide" role="status"></div>
 <nav id="clipSteps" aria-label="Video review">
 <button data-step="keyStart">1 · Keyframes</button><button data-step="transcriptPanel">2 · Transcript</button><button data-step="draftBrief">3 · Inspect</button><button data-step="reportStart">4 · Findings</button></nav>
-<h3 id="keyStart">Choose keyframes</h3>
+<div id="clipContent"><h3 id="keyStart">Choose keyframes</h3>
 <div id="speechWait" hidden>
 <span id="speechClock" aria-hidden="true"></span><strong id="speechPhase" role="status"></strong>
 <progress aria-labelledby="speechPhase"></progress>
@@ -1222,7 +1232,7 @@ body:has(dialog[open]) #captureGuide svg{animation:none}
 <textarea id="briefText" placeholder="What is visible? What is uncertain? What else should be captured or measured?"></textarea>
 <button id="copyTranscript">Use transcript instead</button>
 <button id="useBrief">Add to message</button> <button id="videoMeasurement">Save selected text as measurement</button>
-</dialog>
+</div></dialog>
 <dialog id="pairBox" style="background:#19191b;color:ivory;width:335px;border:1px solid #555;border-radius:12px">
   <h2 id="pairTitle">Scan with your phone</h2><div class="guide" id="pairGuide" role="status"></div><div id="qr"></div><p id="pairInfo" role="status"></p>
   <p>Same Wi-Fi · 10 minutes · 24 uploads. Keep the QR code private.</p>

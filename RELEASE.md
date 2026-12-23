@@ -1,4 +1,4 @@
-CADAVER Labs 1.0.66
+CADAVER Labs 1.0.67
 
 References now guides you through phone pairing, keyframe selection, automatic local transcription, inspection and adding findings to your notes. Use the arrow keys to browse available stills. The original film stays on the phone. Capture cues respect reduced motion.
 

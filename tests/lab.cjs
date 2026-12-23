@@ -1107,6 +1107,7 @@ const fs=require("fs"), assert=require("node:assert/strict");
     assert.deepEqual(inspected.frames,recommended);
     assert.equal(inspected.transcript,"");
     assert(await p.isEnabled("#useBrief"));
+    assert(await p.evaluate(()=>$("clipSteps").getBoundingClientRect().bottom<=$("clipContent").getBoundingClientRect().top+1));
     await p.screenshot({path:"InspectCapture.png"});
     assert.deepEqual(errors,[]);
   } finally {await browser.close();}

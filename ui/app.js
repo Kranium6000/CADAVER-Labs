@@ -3862,7 +3862,7 @@ function guide(host,kind,title,body,target){
  };
  const tint=({camera:"#ff957d",mic:"#c7acff",film:"#91c9ff",phone:"#91c9ff",notes:"#ffcf82"})[kind]||"#89dfc2";
  scope?.querySelectorAll(".guided").forEach(n=>{if(n!==target)n.classList.remove("guided")});
- if(target&&!target.disabled){target.classList.add("guided");target.style.setProperty("--signal",tint);}
+ if(target){target.classList.add("guided");target.style.setProperty("--signal",tint);}
  const key=[kind,title,body].join("|");if(el.dataset.key===key)return;
  el.dataset.key=key;el.style.setProperty("--signal",tint);
  el.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[kind]+'"/></svg>';
@@ -4089,14 +4089,14 @@ async function reviewVideo(id,data){
    steps.forEach(n=>n.setAttribute("aria-current",n===b?"step":"false"));
    const dest=$(b.dataset.step);
    if(dest.tagName==="DETAILS")dest.open=true;
-   dest.scrollIntoView({block:"start"});
+   if(dest.id==="keyStart")$("clipContent").scrollTop=0;else dest.scrollIntoView({block:"start"});
  });
  $("recommendedOnly").onclick=()=>{showAll=false;filterViews();};
  $("allViews").onclick=()=>{showAll=true;filterViews();};
  function update(){
    filterViews();preview(currentFrame);
    $("viewSummary").textContent=selected.size+" / "+data.frames.length+" views selected";
-   status.textContent=activity?"":selected.size||text.value.trim()?"Ready to inspect":"Select a view or add notes.";
+   status.textContent=activity||brief.value.trim()?"":selected.size||text.value.trim()?"Ready to inspect":"Select a view or add notes.";
    const drafting=activity==="draft";
    text.disabled=$("language").disabled=$("speechRetry").disabled=!!activity;
    brief.disabled=buttons.inert=drafting;
@@ -4222,7 +4222,7 @@ async function reviewVideo(id,data){
   }
  }
  $("speechRetry").onclick=()=>run(true);$("draftBrief").onclick=()=>run(false);
- preview(recommended[0]??0);update();dialog.showModal();dialog.scrollTop=0;
+ preview(recommended[0]??0);update();dialog.showModal();$("clipContent").scrollTop=0;
  $("languageLabel").hidden=$("speechRetry").hidden=!!data.silent;
  if(data.silent)status.textContent="No narration · Ready for visual inspection.";
  else if(!text.value)run(true);
