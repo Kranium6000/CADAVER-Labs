@@ -259,8 +259,11 @@ function nextReference(){
  const notes=$("refNotes").value;
  const pending=cards.filter(b=>{
    const note=flow.clipNotes?.[b.dataset.clip];
-   const used=!!note&&notes.includes(note);
+   const used=containsCaptureNote(notes,note);
    b.classList.toggle("used",used);
+   const state=b.querySelector(".clipState");
+   const label=used?ux("✓ Added to notes","✓ Tillagd i anteckningar"):ux("Needs review","Behöver granskas");
+   if(state&&state.textContent!==label)state.textContent=label;
    return !used;
  });
  const fresh=pending.find(b=>b.dataset.fresh);
@@ -271,11 +274,10 @@ function nextReference(){
    return action(done?"check":"notes",done?ux("Ready for a first draft","Redo för ett första utkast"):ux("Check the details","Kontrollera uppgifterna"),
     done?ux("Generate when the answers look right.","Skapa utkastet när svaren stämmer."):ux("Confirm measurements and answer the remaining questions.","Bekräfta måtten och besvara frågorna."),done?$("generate"):null);
  }
- if(fresh||pending.length&&!notes.trim()&&!attached.size)return action("film",
+ if(fresh||pending.length&&!flow.questions)return action("film",
    fresh?ux("Video received","Video mottagen"):ux("Review your video","Granska din video"),
-   ux("Open Review video. Pick keyframes while audio transcribes automatically, then add findings to Notes.","Öppna Granska video. Välj nyckelbilder medan ljudet transkriberas automatiskt. Lägg sedan till resultatet i anteckningarna."),fresh||pending[0]);
+   ux("Open Review video, check the keyframes and transcript, then add findings to Notes. You can also analyze without this video.","Öppna Granska video, kontrollera nyckelbilder och transkribering och lägg till resultatet i anteckningarna. Du kan även analysera utan videon."),fresh||pending[0]);
  if(notes.trim()||attached.size||referenceMeasurements().length)return action("check",ux("Ready to analyze","Redo för analys"),
-   pending.length?ux("Only text added to Notes and checked references are included. Other clips stay here.","Bara text i anteckningarna och valda referenser följer med. Övriga videor stannar här."):
    ux("Analyze references to find missing details before generating.","Analysera underlaget för att hitta uppgifter som saknas före modelleringen."),$("analyze"));
  const box=$("photos").querySelector("input");
  if(box)return action("notes",ux("Select photos","Välj foton"),ux("Tick a box to include a photo. Click the image to mark details.","Kryssa i fotot för att ta med det. Klicka på bilden för att markera detaljer."));
@@ -284,12 +286,12 @@ function nextReference(){
 function referenceState(){
  nextReference();
  const count=$("photos").querySelectorAll('input[type="checkbox"]').length;
- const videos=$("photos").querySelectorAll("button").length;
+ const videos=$("photos").querySelectorAll(".clipCard").length;
+ const pending=$("photos").querySelectorAll(".clipCard:not(.used)").length;
  const selected=attached.size;
  $("refCount").textContent=[
-   count?selected+" of "+count+" photos included. Check up to 6. Click an image to edit.":"",
-
-
+   count?ux(selected+" of "+count+" photos included. Check up to 6. Click an image to edit.",selected+" av "+count+" foton valda. Välj högst 6. Klicka på en bild för att redigera."):"",
+   videos?ux(videos+" videos · "+pending+" not added to notes.",videos+" videor · "+pending+" ej tillagda i anteckningar."):"",
  ].filter(Boolean).join(" ");
  $("analysisHint").textContent=flow.questions?
    "Check the summary and answer each question. You can type a value or choose an option.":
@@ -516,6 +518,7 @@ function setStage(i){
  if(i===3&&!previousFull&&!busy&&!difference)return msg("Render a valid model first. Check Code or return to an earlier version.");
  if(i===3&&(difference||busy||$("code").value!==project.code.replace(/\r\n?/g,"\n")))return msg("Finish preview and apply code changes before Final Form.");
  closeInspection();$("versionRail").hidden=true;
+ const changedStage=stageIndex!==i;
  stageIndex=i;
  if(i<2)msg(welcome?"New project":project.name+" · "+(i?"References":"Brief"));
  else if(!busy)msg(project.name+(i===3?" · Final Form":" · Design"));
@@ -526,7 +529,10 @@ function setStage(i){
  $("approve").hidden=i!==2;
  $("finishPanel").hidden=i!==3;$("description").textContent=$("briefInput").value;
  $("workflow").scrollTop=0;
-
+ if(changedStage&&!matchMedia("(prefers-reduced-motion: reduce)").matches){
+   const panel=i===0?$("start"):i===1?$("refs"):i===3?$("finishPanel"):null;
+   panel?.animate([{opacity:.55,transform:"translateY(5px)"},{opacity:1,transform:"translateY(0)"}],{duration:180,easing:"cubic-bezier(.2,.8,.2,1)"});
+ }
  if(i===1)$("photoSlot").append($("photos"));else $("inspectSend").before($("photos"));
  if(i===3){
    updateFit();

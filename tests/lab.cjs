@@ -634,6 +634,29 @@ const fs=require("fs"), assert=require("node:assert/strict");
     assert.equal((await creation).postDataJSON().title,"Sample");
     await p.waitForSelector("#captureGuide svg");
     await p.screenshot({path:"Capture.png"});
+    await p.evaluate(()=>{
+      const card=add($("photos"),"button","Review video");
+      card.className="clipCard";card.dataset.clip="ux-test";
+      add(card,"small","Needs review").className="clipState";
+      $("refNotes").value="Existing measurements";
+      referenceState();
+    });
+    assert(await p.locator(".clipCard").evaluate(el=>el.classList.contains("guided")));
+    assert.match(await p.innerText("#refCount"),/1 not added to notes/);
+    await p.evaluate(()=>{
+      flow.clipNotes={"ux-test":"Line one\nLine two"};
+      $("refNotes").value="Existing measurements\nLine one\nLine two";
+      referenceState();
+    });
+    assert.match(await p.innerText(".clipState"),/✓ Added to notes/);
+    assert.match(await p.innerText("#refCount"),/0 not added to notes/);
+    assert.equal(await p.evaluate(()=>mergeCaptureNote("Header\nLine one\nLine two\nFooter","Line one\nLine two","Revised")),"Header\nRevised\nFooter");
+    assert.equal(await p.evaluate(()=>mergeCaptureNote("Header\nLine one\nLine two\nFooter",null,"Line one\nLine two")),"Header\nLine one\nLine two\nFooter");
+    await p.evaluate(()=>{
+      delete flow.clipNotes;$("refNotes").value="";
+      $("photos").querySelector('[data-clip="ux-test"]').remove();referenceState();
+    });
+
     await p.click("#referenceMeasurements");
     await p.click("#addMeasurement");
     await p.fill("#measurementLabel","Outer width");
@@ -1097,6 +1120,14 @@ const fs=require("fs"), assert=require("node:assert/strict");
     await p.click("#nextStill");
     assert.equal(await p.locator("#videoFrames .currentStill").count(),1);
     assert(await p.isVisible("#clipGuide"));
+    assert(await p.isVisible("#clipJump"));
+    await p.click("#clipJump");
+    assert.equal(await p.evaluate(()=>document.activeElement.id),"draftBrief");
+    await p.emulateMedia({reducedMotion:"reduce"});
+    assert.equal(await p.locator("#videoReview").evaluate(el=>getComputedStyle(el).animationName),"none");
+    assert.equal(await p.locator("#clipGuide svg").evaluate(el=>getComputedStyle(el).animationName),"none");
+    await p.emulateMedia({reducedMotion:"no-preference"});
+
     assert.equal(await p.locator('#videoFrames [aria-current="true"]').count(),1);
     assert(await p.evaluate(()=>getComputedStyle(document.querySelector("#videoFrames .currentStill"),"::before").content.includes("▶")));
     assert(await p.evaluate(()=>getComputedStyle(document.querySelector('#videoFrames [aria-pressed="true"]'),"::after").content.includes("✓")));
@@ -1110,6 +1141,9 @@ const fs=require("fs"), assert=require("node:assert/strict");
     assert.deepEqual(inspected.frames,recommended);
     assert.equal(inspected.transcript,"");
     assert(await p.isEnabled("#useBrief"));
+    await p.click("#clipJump");
+    assert.equal(await p.evaluate(()=>document.activeElement.id),"useBrief");
+
     assert(await p.evaluate(()=>$("clipSteps").getBoundingClientRect().bottom<=$("clipContent").getBoundingClientRect().top+1));
     await p.screenshot({path:"InspectCapture.png"});
     assert.deepEqual(errors,[]);

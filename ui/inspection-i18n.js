@@ -765,6 +765,7 @@ Object.assign(sv,{
  "Saved. Choose Review video on your PC. Transcription starts automatically.":"Sparat. Välj Granska video på datorn. Transkriberingen startar automatiskt."
 });
 Object.assign(sv,{"Changed from default":"Ändrat från standardvärdet","◆ Changed from default":"◆ Ändrat från standardvärdet","/// Overhangs > 45°":"/// Överhäng > 45°"});
+Object.assign(sv,{"Go to next action ↓":"Till nästa åtgärd ↓","Needs review":"Behöver granskas","✓ Added to notes":"✓ Tillagd i anteckningar"});
 function translate(s){
  if(lang!=="sv")return s;
  if(s.includes("Solid volume ≈ "))return s

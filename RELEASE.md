@@ -1,5 +1,5 @@
-CADAVER Labs 1.0.69
+CADAVER Labs 1.0.70
 
-Visual cues are now on by default. Added material carries + marks, removed material carries − marks, and overhangs use diagonal stripes. Inspection temporarily shows filled surfaces so these marks stay visible in wireframe or ASCII mode. Exports are unaffected.
+Capture now labels videos that still need review and those already added to Notes. References show how many videos are outstanding, and the next-step guide prioritizes unreviewed video before analysis. Reopening and adding edited findings replaces a matching previous note instead of duplicating it.
 
-Checkmarks, arrows, outlines and underlines distinguish selected items, current frames and active steps. Changed parameters have a diamond. Build volume results include a symbol and text. Photo annotations and model points show a ring on the active marker.
+The video review has a persistent shortcut to the recommended next action. Dialogs and workflow steps use short entry motion and buttons provide immediate press feedback. Reduced-motion preferences disable these effects. All statuses remain distinguishable without color.

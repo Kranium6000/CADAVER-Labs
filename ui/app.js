@@ -3906,10 +3906,31 @@ function guide(host,kind,title,body,target){
  const tint=({camera:"#ff957d",mic:"#c7acff",film:"#91c9ff",phone:"#91c9ff",notes:"#ffcf82"})[kind]||"#89dfc2";
  scope?.querySelectorAll(".guided").forEach(n=>{if(n!==target)n.classList.remove("guided")});
  if(target){target.classList.add("guided");target.style.setProperty("--signal",tint);}
+ if(host==="clipGuide"){
+   const jump=$("clipJump");
+   jump.hidden=!target; 
+   jump.onclick=target?()=>{
+     const details=target.closest("details");if(details)details.open=true;
+     target.scrollIntoView({block:"center"});target.focus({preventScroll:true});
+   }:null;
+ }
  const key=[kind,title,body].join("|");if(el.dataset.key===key)return;
  el.dataset.key=key;el.style.setProperty("--signal",tint);
  el.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[kind]+'"/></svg>';
  const copy=add(el,"div","");add(copy,"strong",title);add(copy,"span",body);
+}
+function containsCaptureNote(notes,note){
+ return !!note&&("\n"+notes+"\n").includes("\n"+note+"\n");
+}
+function mergeCaptureNote(notes,previous,revised){
+ if(containsCaptureNote(notes,revised))return notes;
+ if(containsCaptureNote(notes,previous)){
+   const block="\n"+notes+"\n",search="\n"+previous+"\n";
+   // Only replace an unambiguous exact note block; preserve manual edits.
+   if(block.indexOf(search)===block.lastIndexOf(search))
+     return block.replace(search,()=>"\n"+revised+"\n").slice(1,-1);
+ }
+ return [notes,revised].filter(Boolean).join("\n");
 }
 const attached=new Set(), seenPhotos=new Set();
 let photoEpoch=0, pairTimer, pairUntil=0, readingEpoch;
@@ -3942,6 +3963,7 @@ async function refreshPhotos(){
         const thumb=add(video,"img","");thumb.src=photo.frames[0].thumb;thumb.alt="";
         const label=add(video,"span","Review video");
         add(label,"small",photo.frames.length+ux(" frames"," bilder")+" · "+(photo.silent?ux("Silent","Tyst"):ux("Audio","Ljud")));
+        const state=add(label,"small","Needs review");state.className="clipState";
         video.onclick=()=>reviewVideo(id,photo).catch(e=>msg(e.message));
         $("photos").prepend(cell);
         if(Date.now()<pairUntil){
@@ -4079,7 +4101,6 @@ async function reviewVideo(id,data){
  $("useBrief").textContent=stageIndex===1?"Add to notes":"Add to message";
  const stored=await api("lab-review",{id});
  const card=[...$("photos").querySelectorAll(".clipCard")].find(b=>b.dataset.clip===id);
- if(card)delete card.dataset.fresh;
  if(epoch!==videoSession||projectEpoch!==photoEpoch)return;
  let activity="",job=0,timer,draftJob=null;
  const wait=$("speechWait");
@@ -4206,7 +4227,8 @@ async function reviewVideo(id,data){
  $("useBrief").onclick=()=>{
   if(!brief.value.trim())return;
   const msg=$(stageIndex===1?"refNotes":"promptText");
-  const next=msg.value.split("\n").includes(brief.value)||msg.value===brief.value||msg.value.endsWith("\n"+brief.value)?msg.value:[msg.value,brief.value].filter(Boolean).join("\n");
+  const previous=stageIndex===1?flow.clipNotes?.[id]:null;
+  const next=mergeCaptureNote(msg.value,previous,brief.value);
   if(next.length>msg.maxLength){status.textContent="Shorten the instructions first.";return;}
   msg.value=next;if(stageIndex===1){
     flow.clipNotes={...flow.clipNotes,[id]:brief.value};dirtyReview();$("reviewStatus").textContent="Video instructions added. Analyze references when ready.";}dialog.close();msg.focus();if(stageIndex===1)$("analyze").scrollIntoView({block:"nearest"});
@@ -4266,6 +4288,7 @@ async function reviewVideo(id,data){
  }
  $("speechRetry").onclick=()=>run(true);$("draftBrief").onclick=()=>run(false);
  preview(recommended[0]??0);update();dialog.showModal();$("clipContent").scrollTop=0;
+ if(card)delete card.dataset.fresh;
  $("languageLabel").hidden=$("speechRetry").hidden=!!data.silent;
  if(data.silent)status.textContent="No narration · Ready for visual inspection.";
  else if(!text.value)run(true);

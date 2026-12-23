@@ -1171,7 +1171,8 @@ body:has(dialog[open]) #captureGuide svg{animation:none}
 #refs .guided,#videoReview .guided{box-shadow:0 0 0 2px var(--signal,#ffa27c);outline-offset:4px}
 #photos .clipCard{display:flex;align-items:center;gap:9px;text-align:left;white-space:normal;min-width:175px}
 #photos .clipCard img,#workflow #photos .clipCard img{width:54px!important;height:48px!important;object-fit:cover;border-radius:5px}
-#photos .clipCard.used::after{content:"✓";color:#92dfc3}
+#photos .clipCard .clipState{font-weight:650;color:#f0e5d6}
+#photos .clipCard.used .clipState{color:#d0f0e5}
 #photos .clipCard small{display:block;color:#a6d9d3}
 #clipSteps,#frameMoves{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
 #refs #analyze.primary:not(.guided){background:#29292b;border-color:#514b48;color:#e3dbcf}
@@ -1188,7 +1189,11 @@ body:has(dialog[open]) #captureGuide svg{animation:none}
 #clipHeader{display:flex;align-items:center;justify-content:space-between;flex:none}
 #clipHeader h2{margin:0;font-size:19px}
 #clipContent{min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 10px 6px 4px;scrollbar-gutter:stable}
-#clipGuide{flex:none;margin:8px 0 0;padding:9px 12px}
+#clipCue{flex:none;display:flex;align-items:center;gap:8px;margin:8px 0 0}
+#clipGuide{flex:1;min-width:0;margin:0;padding:9px 12px}
+#clipJump{flex:none;white-space:normal;max-width:145px;font-size:12px}
+#clipJump[hidden]{display:none}
+@media(max-width:600px){#clipCue{flex-wrap:wrap}#clipGuide{flex-basis:100%}#clipJump{max-width:none;margin-left:auto}}
 #clipContent #reportStart{border-top:1px solid #444;padding-top:12px}
 #clipContent #briefText{margin-bottom:10px}
 @media(max-height:680px){#clipGuide{font-size:12px;padding:5px 8px}#clipGuide strong{display:inline;margin-right:6px}#videoReview[open]{max-height:97vh;padding:10px!important}}
@@ -1214,7 +1219,7 @@ body:has(dialog[open]) #captureGuide svg{animation:none}
 #videoReview #viewTime{position:absolute;bottom:8px;left:8px;padding:4px 8px;border-radius:4px;background:#171719c9;color:ivory;font-size:12px;font-variant-numeric:tabular-nums}
 #videoReview p{font-size:13px;color:#d1c7bb}
 </style>
-<div id="clipHeader"><h2>Inspect capture</h2><button id="exitVideo">Close</button></div><div class="guide" id="clipGuide" role="status"></div>
+<div id="clipHeader"><h2>Inspect capture</h2><button id="exitVideo">Close</button></div><div id="clipCue"><div class="guide" id="clipGuide" role="status"></div><button id="clipJump" hidden>Go to next action ↓</button></div>
 <nav id="clipSteps" aria-label="Video review">
 <button data-step="keyStart">1 · Keyframes</button><button data-step="transcriptPanel">2 · Transcript</button><button data-step="draftBrief">3 · Inspect</button><button data-step="reportStart">4 · Findings</button></nav>
 <div id="clipContent"><h3 id="keyStart">Choose keyframes</h3>
@@ -1301,6 +1306,18 @@ body:has(dialog[open]) #captureGuide svg{animation:none}
     #refs .guided,#videoReview .guided{outline:2px solid #fff;outline-offset:2px}
     #refs .guided::before,#videoReview .guided::before{content:"› ";font-weight:900}
     body :is(button,input,textarea,select,summary):focus-visible,#projectHub button:focus-visible,#projectHub input:focus-visible{outline:3px double white!important;outline-offset:2px}
+    :root{--ui-quick:120ms;--ui-enter:180ms;--ui-ease:cubic-bezier(.2,.8,.2,1)}
+    @keyframes uiEnter{from{opacity:.55;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+    @media(prefers-reduced-motion:no-preference){
+      dialog[open]{animation:uiEnter var(--ui-enter) var(--ui-ease)}
+      :is(#workflow,dialog,#finishPanel) button:not(:disabled){transition:background-color var(--ui-quick) ease,border-color var(--ui-quick) ease}
+      :is(#workflow,dialog,#finishPanel) button:not(:disabled):active{transform:scale(.985)}
+      #photos .clipCard[data-fresh]{animation:uiEnter var(--ui-enter) var(--ui-ease)}
+    }
+    @media(prefers-reduced-motion:reduce){
+      :is(#workflow,dialog,#finishPanel) button{transition:none!important}
+      dialog[open],#photos .clipCard,.guide svg{animation:none!important}
+    }
     @media(forced-colors:active){#steps button.active,.guided,button.selected,button[aria-pressed=true]{outline:2px solid Highlight!important;outline-offset:-3px}}
   </style>
   <script src="inspection-i18n.js"></script><script src="views.js"></script><script src="app.js"></script><script src="flow.js"></script>

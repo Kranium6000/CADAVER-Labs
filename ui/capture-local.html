@@ -22,6 +22,10 @@ button:disabled{opacity:.5}
 #videos button,#uploadClip{background:#a93428}
 @media(prefers-reduced-motion:no-preference){#status[data-done]::before{animation:confirmPulse 2.4s ease-in-out 3}}
 @keyframes confirmPulse{50%{opacity:.5}}
+@media(prefers-reduced-motion:no-preference){
+ button:not(:disabled){transition:background-color 120ms ease,border-color 120ms ease}
+ button:not(:disabled):active{transform:scale(.985)}
+}
 #pages button.active::before{content:"✓ ";font-weight:800}
 #pages button.active{border-bottom:3px solid white}
 #markFields label:focus-within{outline:2px solid white;outline-offset:-2px}
