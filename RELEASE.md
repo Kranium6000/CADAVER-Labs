@@ -1,6 +1,5 @@
-CADAVER Labs 1.0.65
+CADAVER Labs 1.0.66
 
-- Fixed Windows file picker ownership for slicer configuration, opening, saving and packages.
-- Capture adjusts sampling to motion and ranks possible displays. Review up to three detail crops alongside their full views. LCD? denotes a visual hint.
-- Inspection pairs nearby speech with selected frames, checks later narration, reports missing views and requests confirmation for legible display readings. Never infer scale from pixels.
-- Import .scad is now in Projects only.
+References now guides you through phone pairing, keyframe selection, automatic local transcription, inspection and adding findings to your notes. Use the arrow keys to browse available stills. The original film stays on the phone. Capture cues respect reduced motion.
+
+Each marked point can carry its own instruction. Click a numbered point or its entry to edit the note. Photo annotations also have independent numbered text fields.

@@ -254,14 +254,42 @@ function briefState(){
  $("emptyBrief").disabled=welcome;
  for(const id of ["projectTitle","titleLabel"])$(id).hidden=!welcome;
 }
+function nextReference(){
+ const cards=[...$("photos").querySelectorAll(".clipCard")];
+ const notes=$("refNotes").value;
+ const pending=cards.filter(b=>{
+   const note=flow.clipNotes?.[b.dataset.clip];
+   const used=!!note&&notes.includes(note);
+   b.classList.toggle("used",used);
+   return !used;
+ });
+ const fresh=pending.find(b=>b.dataset.fresh);
+ const action=(icon,title,body,target)=>guide("captureGuide",icon,title,body,target);
+ if(reviewing)return action("inspect",ux("Reviewing references","Granskar underlag"),ux("Questions will appear here.","Frågorna visas här."));
+ if(flow.questions&&!fresh){
+   const done=!flow.questions.some(q=>!q.answer?.trim())&&(!flow.details?.length||flow.confirmed);
+   return action(done?"check":"notes",done?ux("Ready for a first draft","Redo för ett första utkast"):ux("Check the details","Kontrollera uppgifterna"),
+    done?ux("Generate when the answers look right.","Skapa utkastet när svaren stämmer."):ux("Confirm measurements and answer the remaining questions.","Bekräfta måtten och besvara frågorna."),done?$("generate"):null);
+ }
+ if(fresh||pending.length&&!notes.trim()&&!attached.size)return action("film",
+   fresh?ux("Video received","Video mottagen"):ux("Review your video","Granska din video"),
+   ux("Open Review video. Pick keyframes while audio transcribes automatically, then add findings to Notes.","Öppna Granska video. Välj nyckelbilder medan ljudet transkriberas automatiskt. Lägg sedan till resultatet i anteckningarna."),fresh||pending[0]);
+ if(notes.trim()||attached.size||referenceMeasurements().length)return action("check",ux("Ready to analyze","Redo för analys"),
+   pending.length?ux("Only text added to Notes and checked references are included. Other clips stay here.","Bara text i anteckningarna och valda referenser följer med. Övriga videor stannar här."):
+   ux("Analyze references to find missing details before generating.","Analysera underlaget för att hitta uppgifter som saknas före modelleringen."),$("analyze"));
+ const box=$("photos").querySelector("input");
+ if(box)return action("notes",ux("Select photos","Välj foton"),ux("Tick a box to include a photo. Click the image to mark details.","Kryssa i fotot för att ta med det. Klicka på bilden för att markera detaljer."));
+ action("camera",ux("Start with Capture","Börja med Capture"),ux("Scan with your phone, record and send. You can also type notes or analyze just the brief.","Skanna med mobilen, filma och skicka. Du kan också skriva anteckningar eller analysera enbart beskrivningen."),$("captureNow"));
+}
 function referenceState(){
+ nextReference();
  const count=$("photos").querySelectorAll('input[type="checkbox"]').length;
  const videos=$("photos").querySelectorAll("button").length;
  const selected=attached.size;
  $("refCount").textContent=[
    count?selected+" of "+count+" photos included. Check up to 6. Click an image to edit.":"",
-   videos?"Open Review video and add the instructions to Notes. Videos are not included automatically.":"",
-   !count&&!videos?"Optional. Scan a QR code to add references, or continue with just your brief.":""
+
+
  ].filter(Boolean).join(" ");
  $("analysisHint").textContent=flow.questions?
    "Check the summary and answer each question. You can type a value or choose an option.":
@@ -301,6 +329,7 @@ function renderDetails(){
  const label=add(root,"label");label.append(check,"I have checked the values and assumptions");
 }
 function answersState(){
+ nextReference();
  const qs=flow.questions;
  const unchecked=flow.details?.length&&!flow.confirmed;
  const left=qs?.filter(q=>!q.answer?.trim()).length;
@@ -803,7 +832,7 @@ $("analyze").onclick=async()=>{
  const data=reviewData();
  if(!data.brief&&!data.notes&&!data.photos.length&&!data.measurements.length)return $("reviewStatus").textContent="Add a brief, notes, measurements or a checked photo first.";
  beginModelWait("Reviewing references…");
- reviewing=true;stepState();$("newProject").disabled=true;
+ reviewing=true;nextReference();stepState();$("newProject").disabled=true;
  $("reviewStatus").textContent="Reviewing references…";
  try{
    const priorEdits=flow.details?.filter(d=>d.edited)||flow.priorEdits;
@@ -817,7 +846,7 @@ $("analyze").onclick=async()=>{
    flow.note=result.note;flow.questions=result.questions;delete flow.previous;
    renderQuestions();await persistFlow();$("reviewStatus").textContent="";$("reviewTitle").scrollIntoView({block:"nearest"});
  }catch(e){$("reviewStatus").textContent=e.message;}
- finally{endModelWait();reviewing=false;stepState();$("newProject").disabled=false;}
+ finally{endModelWait();reviewing=false;nextReference();stepState();$("newProject").disabled=false;}
 };
 $("generate").onclick=async()=>{
  if(project.code!==blankSource&&$("code").value!==project.code.replace(/\r\n?/g,"\n"))return $("reviewStatus").textContent="Apply your code changes in Design first.";

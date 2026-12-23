@@ -792,7 +792,7 @@ fn main() -> Result<()> {
                 "text/html; charset=utf-8",
                 include_bytes!("../ui/index.html").to_vec(),
             ),
-            "capture.html" => ("text/html; charset=utf-8",include_bytes!("../ui/capture.html").to_vec()),
+            "capture.html" => ("text/html; charset=utf-8",include_bytes!("../ui/capture-local.html").to_vec()),
             "peerjs.min.js" => ("text/javascript",include_bytes!("../ui/peerjs.min.js").to_vec()),
             "direct.js" => ("text/javascript",include_bytes!("../ui/direct.js").to_vec()),
             "qr.js" => ("text/javascript",include_bytes!("../ui/qr.js").to_vec()),

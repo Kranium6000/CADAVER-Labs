@@ -64,7 +64,7 @@
   live.onplay=()=>voice.pause();voice.onplay=()=>live.pause();
   begin.hidden=true;el("cancelMic").textContent="Discard";
   el("reviewMic").hidden=false;el("sendMic").disabled=!s.heard;
-  status.textContent=s.heard?"Play the audio below to check your measurements, then tap Send.":"No microphone signal recorded. Discard and try again.";
+  status.textContent=s.heard?"Play the audio below to check your measurements, then tap Send.":"No microphone signal recorded. You can still send the visual references.";
  }
  launch.onclick=async()=>{
   if(session)return;
@@ -170,7 +170,7 @@
    if(packet.size>40000000)throw Error("Clip too large");
    status.textContent=silent?"Sending frames only…":"Sending audio and frames…";
    if(!(await upload(1,packet)).ok)throw Error("PC rejected clip");
-   close();say(silent?"Frames saved. Open the video on your PC to inspect the object.":"Saved in References. On your PC, select Review video, check the transcript and add it to your project.");
+   close();say(silent?"Frames saved. Return to your PC and choose Review video to select keyframes.":"Saved. Choose Review video on your PC. Transcription starts automatically.");
   }catch(e){status.textContent=e.message;}
   finally{el("sendMic").disabled=!s.heard;el("stillOnly").disabled=el("cancelMic").disabled=false;}
  };

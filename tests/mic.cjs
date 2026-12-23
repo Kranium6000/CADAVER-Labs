@@ -22,6 +22,19 @@ const {chromium}=require("playwright-core"),assert=require("node:assert/strict")
     const d=navigator.mediaDevices,original=d.getUserMedia.bind(d);
     d.getUserMedia=()=>{d.getUserMedia=original;return Promise.reject(new DOMException("Test","NotAllowedError"));};
   });
+  await p.evaluate(async()=>{
+    const sample=document.createElement("canvas");sample.width=400;sample.height=300;
+    await show({clean:sample.toDataURL(),marks:[],note:""});
+    el("tool").value="arrow";
+  });
+  const box=await p.locator("#photo").boundingBox();
+  for(const ofs of [0,30]){
+    await p.mouse.move(box.x+box.width*.4,box.y+box.height*.4+ofs);
+    await p.mouse.down();await p.mouse.move(box.x+box.width*.6,box.y+box.height*.5+ofs);await p.mouse.up();
+    await p.locator("#markFields input").last().fill("Note "+ofs);
+  }
+  assert.deepEqual(await p.evaluate(()=>current.marks.map(m=>m.note)),["Note 0","Note 30"]);
+  await p.evaluate(()=>{el("work").hidden=true;queue=[];});
   await p.click("#videos button");
   await p.waitForSelector("#retryAccess");
   assert.match(await p.innerText("#status"),/Allow camera and microphone access/);

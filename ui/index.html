@@ -877,7 +877,7 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
 <div class="columns"><div class="card">
 <span class="kicker">01 · Collect</span>
 <div class="flowRow"><h2>Photos &amp; video</h2><button id="captureNow">Capture with phone ↗</button></div>
-<div id="photoSlot"></div>
+<div id="captureGuide" class="guide" role="status"></div><div id="photoSlot"></div>
 <p id="refCount" role="status"></p>
 <label>Notes &amp; measurements<textarea id="refNotes" rows="4" maxlength="12000" placeholder="Add known measurements, tolerances or assembly requirements."></textarea></label>
 <div class="flowRow"><button id="referenceMeasurements">Measurement library</button><small id="referenceMeasurementCount"></small></div>
@@ -932,7 +932,7 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
   </div>
 </section>
 
-    <div id="view"><div id="mark" hidden>1</div>
+    <div id="view"><div id="mark" hidden>1</div><div id="pinEditor" hidden><label for="pinText" id="pinLabel"></label><input id="pinText" maxlength="300" autocomplete="off" placeholder="Describe this point"><button id="pinDone">Done</button></div>
       <canvas id="scene"></canvas><canvas id="changeInk" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:0"></canvas
       ><canvas id="cube" title="Click a face to align"></canvas>
       <nav>
@@ -1156,6 +1156,36 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
 </dialog>
 <dialog id="videoReview" style="background:#19191b;color:ivory;width:min(820px,94vw);border:1px solid #474747;border-radius:12px;padding:20px">
 <style>
+/* Only the next action gets a moving cue. */
+.guide{display:flex;gap:12px;align-items:center;margin:12px 0;padding:12px 14px;background:#222327;border:1px solid #393b40;border-radius:11px;font:14px/1.45 "Segoe UI",sans-serif;color:#e2dcd3}
+.guide svg{flex:none;color:var(--signal);width:23px;height:23px}
+.guide strong{display:block;color:var(--signal);font-weight:600;margin:0 0 2px}
+.guide:empty{display:none}
+@keyframes breatheCue{0%,100%{opacity:.82;transform:scale(.97)}50%{opacity:1;transform:scale(1.09);filter:drop-shadow(0 0 5px currentColor)}}
+@media(prefers-reduced-motion:no-preference){.guide svg{animation:breatheCue 2.6s ease-in-out 4}}
+body:has(dialog[open]) #captureGuide svg{animation:none}
+#refs .guided,#videoReview .guided{box-shadow:0 0 0 2px var(--signal,#ffa27c);outline-offset:4px}
+#photos .clipCard{display:flex;align-items:center;gap:9px;text-align:left;white-space:normal;min-width:175px}
+#photos .clipCard img,#workflow #photos .clipCard img{width:54px!important;height:48px!important;object-fit:cover;border-radius:5px}
+#photos .clipCard.used::after{content:"✓";color:#92dfc3}
+#photos .clipCard small{display:block;color:#a6d9d3}
+#clipSteps,#frameMoves{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+#clipSteps{position:sticky;top:0;background:#19191b;z-index:5;padding:8px 0;border-bottom:1px solid #39393b}
+#clipSteps button{flex:1;font-size:13px;padding:8px 4px;min-width:105px}
+#clipSteps button[aria-current=step]{background:#263b39;color:#a2e8d3;border-color:#639e94}
+#videoReview :is(h3,details,#draftBrief){scroll-margin-top:100px}
+#videoFrames button[aria-pressed=true]:after{content:"✓";position:absolute;top:3px;right:3px;color:#0f2522;background:#90e1c4;border-radius:50%;width:19px;height:19px;font:bold 14px/19px system-ui}
+#videoFrames button.currentStill{outline:2px solid #abcbff;outline-offset:-3px}
+#videoReview #videoFrames button[aria-pressed=true]{border-color:#65a896;background:#223431}
+#videoReview{max-height:92vh;overflow:auto;scrollbar-gutter:stable}
+#videoReview #frameMoves button{padding:5px 13px}
+#pointList{max-height:175px;overflow:auto}
+#pinEditor{position:absolute;z-index:14;display:grid;grid-template-columns:1fr auto;gap:6px;width:min(280px,95%);padding:10px;border:1px solid #bd705e;border-radius:10px;background:#242427;box-shadow:0 6px 25px #0007}
+#pinEditor label{grid-column:1/-1;color:#ffb39e;font-size:13px}
+#pinEditor input{min-width:0;background:#141416;color:ivory;border:1px solid #686467;padding:7px;border-radius:5px}
+#pointList>div{display:flex;gap:4px;margin:5px 0}
+#pointList button:first-child{flex:1;min-width:0;text-align:left;overflow-wrap:anywhere;white-space:normal}
+#view :is(#mark,.extraMark){cursor:pointer;pointer-events:auto}
 #videoReview textarea{width:100%;background:#27272a;color:ivory;padding:10px;font:14px/1.45 Segoe UI,sans-serif;resize:vertical;min-height:110px}
 #videoFrames{display:grid;grid-template-columns:repeat(auto-fill,minmax(94px,1fr));gap:7px;max-height:204px;overflow:auto;margin:8px 0;padding-right:3px}
 #videoFrames button{display:block;padding:4px;min-width:0}#videoFrames button[hidden]{display:none}
@@ -1170,7 +1200,10 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
 #videoReview #viewTime{position:absolute;bottom:8px;left:8px;padding:4px 8px;border-radius:4px;background:#171719c9;color:ivory;font-size:12px;font-variant-numeric:tabular-nums}
 #videoReview p{font-size:13px;color:#d1c7bb}
 </style>
-<button id="exitVideo" style="float:right">Close</button><h2>Inspect capture</h2><h3>1 · Review selected views</h3>
+<button id="exitVideo" style="float:right">Close</button><h2>Inspect capture</h2><div class="guide" id="clipGuide" role="status"></div>
+<nav id="clipSteps" aria-label="Video review">
+<button data-step="keyStart">1 · Keyframes</button><button data-step="transcriptPanel">2 · Transcript</button><button data-step="draftBrief">3 · Inspect</button><button data-step="reportStart">4 · Findings</button></nav>
+<h3 id="keyStart">Choose keyframes</h3>
 <div id="speechWait" hidden>
 <span id="speechClock" aria-hidden="true"></span><strong id="speechPhase" role="status"></strong>
 <progress aria-labelledby="speechPhase"></progress>
@@ -1178,20 +1211,20 @@ header #settingsButton svg{display:inline-block;vertical-align:middle;margin-rig
 </div>
 <div style="position:relative"><img id="videoStill" alt="Selected video frame" style="width:100%;height:29vh;object-fit:contain;background:#111"><output id="viewTime"></output></div>
 <div class="view-controls"><p id="viewSummary" role="status"></p><button id="recommendedOnly" aria-pressed="true">Recommended</button><button id="allViews" aria-pressed="false">All views</button><button id="recommendedViews" title="Restore recommended views">Reset selection</button></div>
-<div id="videoFrames"></div>
-<p>Selected for sharpness and visual variation. Click any frame to include or exclude it. Rotate to show missing sides in a follow-up capture if needed.</p>
+<div id="videoFrames"></div><div id="frameMoves"><button id="prevStill" aria-label="Previous frame">←</button><button id="toggleStill"></button><button id="nextStill" aria-label="Next frame">→</button></div>
+<p>Hover to preview. Click to toggle a checkmark. All views shows the other frames sent by your phone.</p>
 <details id="transcriptPanel" open><summary>Transcript / notes (optional)</summary>
 <textarea id="speechText" placeholder="Add context or correct spoken measurements"></textarea>
 <label id="languageLabel">Spoken language <select id="language"><option value="auto">Auto-detect</option></select></label> <button id="speechRetry">Transcribe locally</button>
 </details>
 <div class="view-controls"><button id="draftBrief" class="primary">Inspect object with Codex →</button><p id="speechStatus" role="status"></p></div>
-<p>Selected views and optional transcript are sent to Codex. Audio stays on this PC. No dimensions are calculated from images.</p><h3>2 · Review findings</h3>
+<p>Selected views and optional transcript are sent to Codex. Audio stays on this PC. No dimensions are calculated from images.</p><h3 id="reportStart">Review findings</h3>
 <textarea id="briefText" placeholder="What is visible? What is uncertain? What else should be captured or measured?"></textarea>
 <button id="copyTranscript">Use transcript instead</button>
 <button id="useBrief">Add to message</button> <button id="videoMeasurement">Save selected text as measurement</button>
 </dialog>
 <dialog id="pairBox" style="background:#19191b;color:ivory;width:335px;border:1px solid #555;border-radius:12px">
-  <h2>Scan with your phone</h2><p>Open Camera and scan this code. Choose a photo or video, then tap Send on your phone.</p><div id="qr"></div><p id="pairInfo" role="status"></p>
+  <h2 id="pairTitle">Scan with your phone</h2><div class="guide" id="pairGuide" role="status"></div><div id="qr"></div><p id="pairInfo" role="status"></p>
   <p>Same Wi-Fi · 10 minutes · 24 uploads. Keep the QR code private.</p>
   <button id="switchPair">Use local HTTP</button>
   <button id="stopPair">End session</button> <button id="hidePair">Keep connected</button></dialog>

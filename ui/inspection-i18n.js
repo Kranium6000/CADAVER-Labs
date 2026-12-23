@@ -749,6 +749,21 @@ Object.assign(sv,{
  "Record views only": "Filma objekt utan tal",
  "No microphone signal recorded. You can still send the visual references.": "Inget mikrofonljud spelades in. Du kan ändå skicka bilderna."
 });
+Object.assign(sv,{
+ "Previous frame":"Föregående bild","Next frame":"Nästa bild",
+ "Describe this mark":"Beskriv markeringen",
+ "Describe this point":"Beskriv punkten",
+ "Video review":"Videogranskning",
+ "1 · Keyframes":"1 · Nyckelbilder",
+ "2 · Transcript":"2 · Transkribering",
+ "3 · Inspect":"3 · Granska",
+ "4 · Findings":"4 · Resultat",
+ "Choose keyframes":"Välj nyckelbilder",
+ "Review findings":"Kontrollera resultatet",
+ "Hover to preview. Click to toggle a checkmark. All views shows the other frames sent by your phone.":"Håll musen över en bild för att förhandsvisa den. Klicka för att välja eller välja bort. Alla vyer visar även övriga bilder från mobilen.",
+ "Frames saved. Return to your PC and choose Review video to select keyframes.":"Bilder sparade. Välj Granska video på datorn för att välja nyckelbilder.",
+ "Saved. Choose Review video on your PC. Transcription starts automatically.":"Sparat. Välj Granska video på datorn. Transkriberingen startar automatiskt."
+});
 function translate(s){
  if(lang!=="sv")return s;
  if(s.includes("Solid volume ≈ "))return s

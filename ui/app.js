@@ -3046,7 +3046,7 @@ function showProjectLoad(phase){
 $("projectLoading").oncancel=e=>e.preventDefault();
 let sessionSignature="",sessionWrite=null;
 function sessionState(){
- return {lab:{originalSource,selectedRev,draft:$("promptText").value,anchor,extraPoints,photos:[...attached]},
+ return {lab:{originalSource,selectedRev,draft:$("promptText").value,anchor,extraPoints,pointNotes:[...pointNotes],photos:[...attached]},
    code:project.code,editor:$("code").value,params:snapshot(),baseline,variant:$("variant").value,
    parts:parts.filter(p=>p.checked).map(p=>p.value),stage:stageIndex,
    camera:{yaw,pitch,zoom,ortho,size,target:target.toArray()}};
@@ -3276,7 +3276,7 @@ if(bridge) {
       await persistFlow();
       if(!await saveEffectsNow())throw Error("Could not save settings.");
       window.cadaverCheckpoint=await api("checkpoint",{
-        lab:{originalSource,selectedRev,draft:$("promptText").value,anchor,extraPoints,photos:[...attached]},code:project.code,editor:$("code").value,params:snapshot(),baseline,
+        lab:{originalSource,selectedRev,draft:$("promptText").value,anchor,extraPoints,pointNotes:[...pointNotes],photos:[...attached]},code:project.code,editor:$("code").value,params:snapshot(),baseline,
         variant:$("variant").value,parts:parts.filter(p=>p.checked).map(p=>p.value),
         camera:{yaw,pitch,zoom,ortho,size,target:target.toArray()}
       });
@@ -3372,7 +3372,32 @@ $("fxReset").onclick=()=>{cancelTests();initEffects();storeEffects();draw();};
 $("fxPanel").ontoggle=()=>{if(!$("fxPanel").open) cancelTests();};
 
 let labRows=[], originalSource="", selectedRev=0, pickMode=false, anchor=null, pendingTurn=false;
-let extraPoints=[];
+let extraPoints=[],pointNotes=[],editingPin=-1;
+const ux=(en,sv)=>Locale.language==="sv"?sv:en;
+function pinPosition(x,y){
+ const el=$("pinEditor");
+ el.style.left=Math.max(4,Math.min(view.clientWidth-el.offsetWidth-5,x+18))+"px";
+ el.style.top=Math.max(4,Math.min(view.clientHeight-el.offsetHeight-6,y+18))+"px";
+}
+function closePin(){editingPin=-1;$("pinEditor").hidden=true;}
+function editPin(i){
+ if(pendingTurn||!currentPoints()[i])return;
+ editingPin=i;$("pinLabel").textContent=ux("Point ","Punkt ")+(i+1)+" · "+currentPoints()[i].join(" / ")+" mm";
+ $("pinEditor").hidden=false;$("pinText").value=pointNotes[i]||"";
+ pinPosition(view.clientWidth/2-140,view.clientHeight/2-50);
+ updateMark();$("pinText").focus();
+}
+function pointCaption(xyz,i){return (i+1)+" · "+(pointNotes[i]?.trim()||xyz.join(" / ")+" mm");}
+$("pinText").oninput=e=>{
+ if(editingPin<0)return;
+ pointNotes[editingPin]=e.target.value;
+ $("pointList").children[editingPin].firstChild.textContent=pointCaption(currentPoints()[editingPin],editingPin);
+};
+$("pinDone").onclick=closePin;
+$("pinEditor").onkeydown=e=>{e.stopPropagation();if(!e.isComposing&&["Enter","Escape"].includes(e.key)){e.preventDefault();closePin();}};
+$("pinEditor").onpointerdown=e=>e.stopPropagation();
+function changeMessage(){return $("promptText").value.trim()||(currentPoints().some((_,i)=>pointNotes[i]?.trim())?ux("Apply the instructions at the marked points.","Följ instruktionerna vid de markerade punkterna."):"");}
+
 function currentPoints(){return anchor?[anchor,...extraPoints]:[];}
 function updateMark(){
  const pts=currentPoints();
@@ -3385,6 +3410,7 @@ function updateMark(){
    node.hidden=Math.abs(p.z)>1;
    node.style.left=(1+p.x)*canvas.clientWidth/2+"px";
    node.style.top=(1-p.y)*canvas.clientHeight/2+"px";
+   if(i===editingPin&&!node.hidden)pinPosition(parseFloat(node.style.left),parseFloat(node.style.top));
  });
 }
 function pointButtons(){
@@ -3392,10 +3418,17 @@ function pointButtons(){
  view.querySelectorAll(".extraMark").forEach(n=>n.remove());
  $("pointList").replaceChildren();
  currentPoints().forEach((xyz,i)=>{
-   if(i)add(view,"div",String(i+1)).className="extraMark";
-   const b=add($("pointList"),"button",(i+1)+" · "+xyz.join(" / ")+" mm  ×");
-   b.title="Remove point";
-   b.onclick=()=>{
+   const pin=i?add(view,"div",String(i+1)):$("mark");
+   if(i)pin.className="extraMark";
+   pin.onpointerdown=e=>e.stopPropagation();pin.onclick=()=>editPin(i);
+   const row=add($("pointList"),"div","");
+   const b=add(row,"button",pointCaption(xyz,i));b.dataset.verbatim="";
+   b.title=xyz.join(" / ")+" mm";b.onclick=()=>editPin(i);
+   const remove=add(row,"button","×");remove.title=ux("Remove point ","Ta bort punkt ")+(i+1);
+   remove.setAttribute("aria-label",remove.title);
+   remove.onclick=()=>{
+     if(pendingTurn)return;
+     closePin();pointNotes.splice(i,1);
      const pts=currentPoints();pts.splice(i,1);
      anchor=pts.shift()||null;extraPoints=pts;pointButtons();
    };
@@ -3405,10 +3438,10 @@ function pointButtons(){
  $("pickPoint").disabled=currentPoints().length>=8;
  updateMark();
 }
-function resetMark(){anchor=null;extraPoints=[];pickMode=false;pointButtons();}
+function resetMark(){closePin();pointNotes=[];anchor=null;extraPoints=[];pickMode=false;pointButtons();}
 $("pickPoint").onclick=()=>{
  if(!$("measurePanel").hidden){clearMeasure();style();}
- pickMode=!pickMode;
+ closePin();pickMode=!pickMode;
  if(pickMode)stopMotion?.();
  pointButtons();
 };
@@ -3420,7 +3453,7 @@ canvas.addEventListener("pointerdown",e=>{
  if(!point)return;
  const xyz=point.toArray().map(n=>+n.toFixed(2));
  if(anchor)extraPoints.push(xyz);else anchor=xyz;
- pickMode=false;pointButtons();
+ pickMode=false;pointButtons();editPin(currentPoints().length-1);
 },true);
 function populate(){
   const revs=$("revisions"), feed=$("messages");
@@ -3434,7 +3467,7 @@ function populate(){
     const row=labRows[i-1];
     add(feed,"b",row.kind==="local"?"LOCAL   /   "+(row.request.parent?"V"+row.request.parent:"ORIGINAL"):"YOU   /   "+(row.request.parent?"V"+row.request.parent:"ORIGINAL"));
     add(feed,"p",row.request.message).className="human";
-    for(const pt of row.request.points||[])add(feed,"small",pt.number+" · "+pt.xyz_mm.join(" / ")+" mm\n");
+    for(const pt of row.request.points||[])add(feed,"small",pt.number+" · "+pt.xyz_mm.join(" / ")+" mm"+(pt.note?" · "+pt.note:"")+"\n");
     if(row.request.point) add(feed,"small","① "+row.request.point.join(" / ")+" mm");
     add(feed,"b","CADAVER   /   V"+i);
     add(feed,"p",row.note).dataset.verbatim="";
@@ -3477,7 +3510,7 @@ async function startLab(saved){
     selectedRev=Math.min(saved.selectedRev,labRows.length);
     $("promptText").value=saved.draft;
     anchor=saved.anchor;
-    extraPoints=saved.extraPoints||[];pointButtons();
+    extraPoints=saved.extraPoints||[];pointNotes=saved.pointNotes||[];pointButtons();
     for(const id of saved.photos){attached.add(id);if($(id))$(id).checked=true;}
   }
   populate();
@@ -3615,12 +3648,12 @@ function endModelWait(){
  clearInterval(modelTimer);waitingForPreview=false;$("modelWait").hidden=true;$("cancelModel").hidden=true;
 }
 function revisionPayload(message,demo=false,fromReview=false){
-  return {photos:demo?[]:[...attached],message:fromReview?Locale.translate(message):message,workflow:demo?undefined:contextData(),code:project.code,params:snapshot(),points:fromReview?[]:currentPoints().map((xyz,i)=>({number:i+1,xyz_mm:xyz})),parent:selectedRev};
+  return {photos:demo?[]:[...attached],message:fromReview?Locale.translate(message):message,workflow:demo?undefined:contextData(),code:project.code,params:snapshot(),points:fromReview?[]:currentPoints().map((xyz,i)=>({number:i+1,xyz_mm:xyz,...(pointNotes[i]?.trim()?{note:pointNotes[i].trim()}:{})})),parent:selectedRev};
 }
 $("closeRequest").onclick=()=>$("requestPreview").close();
 $("inspectSend").onclick=async()=>{
   const dialog=$("requestPreview"),root=$("requestContents");
-  const data=revisionPayload($("promptText").value.trim()),w=data.workflow;
+  const data=revisionPayload(changeMessage()),w=data.workflow;
   root.replaceChildren();
   const section=(title,value,fold=false)=>{
     if(!value)return;
@@ -3753,10 +3786,10 @@ async function requestRevision(demo,fromReview=false){
   const blocked=reason=>sendStatus("blocked",reason);
   if(busy)return blocked("Wait for rendering to finish, then send again.");
   if(difference)return blocked("Turn off Diff, then send again.");
-  const message=fromReview?(project.code===blankSource?"Create the first parametric model from the approved brief and checklist.":"Revise the current model using the approved brief and checklist."):demo?"Raise the tray to 50 mm.":$("promptText").value.trim();
+  const message=fromReview?(project.code===blankSource?"Create the first parametric model from the approved brief and checklist.":"Revise the current model using the approved brief and checklist."):demo?"Raise the tray to 50 mm.":changeMessage();
   if(!message){$("promptText").focus();return blocked("Describe a change before sending.");}
   if(!demo && $("code").value!==project.code.replace(/\r\n?/g,"\n")) return blocked("Apply or discard your code edits first.");
-  const request=revisionPayload(message,demo,fromReview);
+  closePin();const request=revisionPayload(message,demo,fromReview);
   const design=!demo&&!fromReview;
   if(!demo){request.requestId=crypto.randomUUID();request.fromReview=fromReview;}
   const report=(state,reason)=>{
@@ -3816,6 +3849,25 @@ $("demoRun").onclick=()=>requestRevision(true);
 $("submitTurn").onclick=()=>requestRevision(false).catch(e=>sendStatus("error",e.message));
 $("chatTab").onclick=()=>$("promptText").focus();
 
+function guide(host,kind,title,body,target){
+ const el=$(host),scope=el.closest("dialog,section");
+ const paths={
+ camera:"M3 7h4l2-3h6l2 3h4v13H3Z M16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0",
+ phone:"M6 2h12v20H6Z M11 18h2 M9 5h6",
+ film:"M2 5h20v14H2Z M6 5v14 M18 5v14 M10 9l5 3-5 3Z",
+ mic:"M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0Z M5 10v2a7 7 0 0 0 14 0v-2 M12 19v3",
+ check:"M21 12a9 9 0 1 1-9-9 M8 11l4 4 9-10",
+ inspect:"M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0 M15 15l6 6",
+ notes:"M5 3h14v18H5Z M9 8h6 M9 12h6 M9 16h3"
+ };
+ const tint=({camera:"#ff957d",mic:"#c7acff",film:"#91c9ff",phone:"#91c9ff",notes:"#ffcf82"})[kind]||"#89dfc2";
+ scope?.querySelectorAll(".guided").forEach(n=>{if(n!==target)n.classList.remove("guided")});
+ if(target&&!target.disabled){target.classList.add("guided");target.style.setProperty("--signal",tint);}
+ const key=[kind,title,body].join("|");if(el.dataset.key===key)return;
+ el.dataset.key=key;el.style.setProperty("--signal",tint);
+ el.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[kind]+'"/></svg>';
+ const copy=add(el,"div","");add(copy,"strong",title);add(copy,"span",body);
+}
 const attached=new Set(), seenPhotos=new Set();
 let photoEpoch=0, pairTimer, pairUntil=0, readingEpoch;
 function resetPhotos(){
@@ -3843,9 +3895,16 @@ async function refreshPhotos(){
       const cell=add($("photos"),"div","");
       cell.style.cssText="display:flex;align-items:center;gap:3px";
       if(photo.frames){
-        const video=add(cell,"button","▶ Review video · "+photo.frames.length+" frames");
-        video.style.whiteSpace="nowrap";
-        video.onclick=()=>reviewVideo(id,photo);
+        const video=add(cell,"button","");video.className="clipCard";video.dataset.clip=id;
+        const thumb=add(video,"img","");thumb.src=photo.frames[0].thumb;thumb.alt="";
+        const label=add(video,"span","Review video");
+        add(label,"small",photo.frames.length+ux(" frames"," bilder")+" · "+(photo.silent?ux("Silent","Tyst"):ux("Audio","Ljud")));
+        video.onclick=()=>reviewVideo(id,photo).catch(e=>msg(e.message));
+        $("photos").prepend(cell);
+        if(Date.now()<pairUntil){
+          video.dataset.fresh="yes";
+          if(stageIndex===1&&!document.querySelector("dialog[open]"))video.scrollIntoView({block:"nearest"});
+        }
         continue;
       }
       const box=add(cell,"input","");
@@ -3884,7 +3943,16 @@ async function startPair(local){
  localMode=local;
  const base="https://kranium6000.github.io/CADAVER-Labs/";
  const live=()=>current===pairGeneration&&Date.now()<pairUntil;
- const info=s=>{if(current===pairGeneration)$("pairInfo").textContent=s;};
+ const info=s=>{
+   if(current!==pairGeneration)return;
+   $("pairInfo").textContent=s;
+   const connected=s.startsWith("Phone connected");
+   $("pairTitle").textContent=connected?ux("Phone connected","Mobilen är ansluten"):"Scan with your phone";
+   $("qr").hidden=connected;
+   guide("pairGuide",connected?"check":"phone",connected?ux("Record on your phone","Filma på mobilen"):ux("Open your camera","Öppna mobilkameran"),
+     connected?ux("Rotate the object slowly, then show or describe measurements. Tap Send and return here.","Rotera föremålet långsamt. Visa eller läs upp måtten. Tryck på Skicka och återvänd hit."):
+     ux("Scan the code. Record or choose a video, then tap Send. Leave this window open.","Skanna koden. Filma eller välj en video och tryck på Skicka. Låt det här fönstret vara öppet."));
+ };
  const show=(url,description)=>{
    if(!live())return;
    const qr=qrcode(0,"M");qr.addData(url+Locale.suffix);qr.make();
@@ -3967,11 +4035,13 @@ async function reviewVideo(id,data){
  const projectEpoch=photoEpoch;
  $("useBrief").textContent=stageIndex===1?"Add to notes":"Add to message";
  const stored=await api("lab-review",{id});
+ const card=[...$("photos").querySelectorAll(".clipCard")].find(b=>b.dataset.clip===id);
+ if(card)delete card.dataset.fresh;
  if(epoch!==videoSession||projectEpoch!==photoEpoch)return;
  let activity="",job=0,timer,draftJob=null;
  const wait=$("speechWait");
  wait.hidden=true;
- dialog.onclose=()=>{clearInterval(timer);job++;draftJob?.cancel();};
+ dialog.onclose=()=>{clearInterval(timer);job++;draftJob?.cancel();if(stageIndex===1)nextReference();};
  const recommended=await CaptureViews.recommendFrames(data.frames);
  if(epoch!==videoSession||projectEpoch!==photoEpoch)return;
  const selected=new Set((stored.frames??recommended).filter(i=>Number.isInteger(i)&&i>=0&&i<data.frames.length));
@@ -3989,18 +4059,42 @@ async function reviewVideo(id,data){
  const frameLabel=f=>f.time.toFixed(1)+" s"+
    (f.crop?(Locale.language==="sv"?" · Utsnitt":" · Crop"):"")+
    (f.displayHint?(Locale.language==="sv"?" · Möjlig display":" · Possible display"):"");
- const preview=i=>{const f=data.frames[i];if(!f)return;$("videoStill").src=f.image;$("viewTime").textContent=frameLabel(f);};
+ let currentFrame=0;
+ const preview=i=>{const f=data.frames[i];if(!f)return;
+   buttons.children[currentFrame]?.classList.remove("currentStill");currentFrame=i;
+   buttons.children[i]?.classList.add("currentStill");
+   $("toggleStill").textContent=selected.has(i)?ux("✓ Included · Remove","✓ Vald · Ta bort"):ux("+ Include frame","+ Välj bild");$("videoStill").src=f.image;$("viewTime").textContent=frameLabel(f);};
  const buttons=$("videoFrames");buttons.replaceChildren();
  let showAll=false;
  function filterViews(){
    Array.from(buttons.children).forEach((b,i)=>b.hidden=!showAll&&!recommended.includes(i)&&!selected.has(i));
+   if(buttons.children[currentFrame]?.hidden)preview(recommended[0]??0);
    $("recommendedOnly").setAttribute("aria-pressed",String(!showAll));
    $("allViews").setAttribute("aria-pressed",String(showAll));
  }
+ $("prevStill").onclick=()=>move(-1);$("nextStill").onclick=()=>move(1);
+ function move(delta){
+   const visible=[...buttons.children].map((b,i)=>b.hidden?-1:i).filter(i=>i>=0);
+   if(!visible.length)return;
+   const i=visible[(visible.indexOf(currentFrame)+delta+visible.length)%visible.length];
+   preview(i);buttons.children[i].scrollIntoView({block:"nearest",inline:"nearest"});
+ }
+ $("toggleStill").onclick=()=>buttons.children[currentFrame]?.click();
+ dialog.onkeydown=e=>{
+   if(e.target.closest("textarea,input,select")||activity==="draft")return;
+   if(["ArrowLeft","ArrowRight"].includes(e.key)){e.preventDefault();move(e.key==="ArrowLeft"?-1:1)}
+ };
+ const steps=[...$("clipSteps").children];
+ steps.forEach(b=>b.onclick=()=>{
+   steps.forEach(n=>n.setAttribute("aria-current",n===b?"step":"false"));
+   const dest=$(b.dataset.step);
+   if(dest.tagName==="DETAILS")dest.open=true;
+   dest.scrollIntoView({block:"start"});
+ });
  $("recommendedOnly").onclick=()=>{showAll=false;filterViews();};
  $("allViews").onclick=()=>{showAll=true;filterViews();};
  function update(){
-   filterViews();
+   filterViews();preview(currentFrame);
    $("viewSummary").textContent=selected.size+" / "+data.frames.length+" views selected";
    status.textContent=activity?"":selected.size||text.value.trim()?"Ready to inspect":"Select a view or add notes.";
    const drafting=activity==="draft";
@@ -4013,6 +4107,19 @@ async function reviewVideo(id,data){
    $("useBrief").disabled=drafting||!brief.value.trim();
    $("useBrief").classList.toggle("primary",!!brief.value.trim());
    $("draftBrief").classList.toggle("primary",!brief.value.trim());
+   for(const id of ["prevStill","toggleStill","nextStill"])$(id).disabled=drafting;
+   const ready=!!brief.value.trim(),speech=activity==="speech",invalid=selected.size>24||(!selected.size&&!text.value.trim());
+   const step=drafting?2:speech?1:ready?3:0;
+   steps.forEach((b,i)=>b.setAttribute("aria-current",i===step?"step":"false"));
+   guide("clipGuide",drafting?"inspect":speech?"mic":ready?"check":"film",
+     drafting?ux("Inspecting selected frames","Granskar valda bilder"):speech?ux("Transcribing automatically on this PC","Transkriberar automatiskt på datorn"):
+     ready?ux("Review the findings","Kontrollera resultatet"):ux("Choose the views that tell the story","Välj bilder som visar föremålet"),
+     drafting?ux("You can cancel below.","Du kan avbryta nedan."):speech?ux("Choose keyframes while you wait. Check numbers in Transcript.","Välj nyckelbilder under tiden. Kontrollera siffrorna under Transkribering."):
+     ready?ux("Edit the text under Findings, then add it to your project.","Redigera texten under Resultat och lägg till den i projektet."):
+     invalid?ux("Choose up to 24 frames or enter notes.","Välj upp till 24 bilder eller skriv en anteckning."):
+     data.silent?ux("No audio. Review the checked frames, then choose Inspect.","Utan ljud. Granska de markerade bilderna och välj sedan Granska."):
+     ux("Check keyframes and transcript, then choose Inspect. Audio stays here.","Kontrollera nyckelbilder och transkribering. Välj sedan Granska. Ljudet stannar här."),
+     activity?null:ready?$("useBrief"):invalid?$("allViews"):$("draftBrief"));
    if(selected.size>24)status.textContent+=" · Deselect frames to continue.";
  }
  data.frames.forEach((f,i)=>{
@@ -4055,9 +4162,11 @@ async function reviewVideo(id,data){
  };
  $("useBrief").onclick=()=>{
   if(!brief.value.trim())return;
-  const msg=$(stageIndex===1?"refNotes":"promptText"),next=[msg.value,brief.value].filter(Boolean).join("\n");
+  const msg=$(stageIndex===1?"refNotes":"promptText");
+  const next=msg.value.split("\n").includes(brief.value)||msg.value===brief.value||msg.value.endsWith("\n"+brief.value)?msg.value:[msg.value,brief.value].filter(Boolean).join("\n");
   if(next.length>msg.maxLength){status.textContent="Shorten the instructions first.";return;}
-  msg.value=next;if(stageIndex===1){dirtyReview();$("reviewStatus").textContent="Video instructions added. Analyze references when ready.";}dialog.close();msg.focus();
+  msg.value=next;if(stageIndex===1){
+    flow.clipNotes={...flow.clipNotes,[id]:brief.value};dirtyReview();$("reviewStatus").textContent="Video instructions added. Analyze references when ready.";}dialog.close();msg.focus();if(stageIndex===1)$("analyze").scrollIntoView({block:"nearest"});
  };
  async function run(local){
   if(!local&&!selected.size&&!text.value.trim()){status.textContent="Select a view or add notes.";return;}
@@ -4113,7 +4222,7 @@ async function reviewVideo(id,data){
   }
  }
  $("speechRetry").onclick=()=>run(true);$("draftBrief").onclick=()=>run(false);
- preview(recommended[0]??0);update();dialog.showModal();
+ preview(recommended[0]??0);update();dialog.showModal();dialog.scrollTop=0;
  $("languageLabel").hidden=$("speechRetry").hidden=!!data.silent;
  if(data.silent)status.textContent="No narration · Ready for visual inspection.";
  else if(!text.value)run(true);
