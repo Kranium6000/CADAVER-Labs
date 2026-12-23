@@ -22,6 +22,10 @@ button:disabled{opacity:.5}
 #videos button,#uploadClip{background:#a93428}
 @media(prefers-reduced-motion:no-preference){#status[data-done]::before{animation:confirmPulse 2.4s ease-in-out 3}}
 @keyframes confirmPulse{50%{opacity:.5}}
+#pages button.active::before{content:"✓ ";font-weight:800}
+#pages button.active{border-bottom:3px solid white}
+#markFields label:focus-within{outline:2px solid white;outline-offset:-2px}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px double white;outline-offset:2px}
 </style>
 <header><b>CADAVER LABS</b>Capture</header>
 <p id="status" role="status">Choose a photo or video. Use trusted Wi-Fi only.</p>
@@ -106,7 +110,8 @@ function draw(extra){
   g.strokeStyle="#180906";g.lineWidth=4*s;g.stroke();g.strokeStyle="#ff493a";g.lineWidth=2*s;g.stroke();
   const number=current.marks.indexOf(m)+1;
   if(number){
-    const X=Math.max(11*s,Math.min(w-11*s,x)),Y=Math.max(11*s,Math.min(h-11*s,y));
+    const X=Math.max(14*s,Math.min(w-14*s,x)),Y=Math.max(14*s,Math.min(h-14*s,y));
+    if(m===selected){g.beginPath();g.arc(X,Y,12*s,0,Math.PI*2);g.strokeStyle="#fff";g.lineWidth=2*s;g.stroke();}
     g.fillStyle=m===selected?"#ab3529":"#242428";g.beginPath();g.arc(X,Y,10*s,0,Math.PI*2);g.fill();
     g.fillStyle="#fff";g.font="bold "+12*s+"px sans-serif";g.textAlign="center";g.fillText(String(number),X,Y+4*s);
   }
@@ -129,7 +134,7 @@ async function show(q){
  el("work").hidden=false;el("note").value=q.note;el("pages").replaceChildren();
  queue.forEach((item,i)=>{
   const b=document.createElement("button");b.textContent="Photo "+(i+1);b.onclick=()=>show(item);
-  if(item===q)b.className="active";el("pages").append(b);
+  b.setAttribute("aria-pressed",String(item===q));if(item===q)b.className="active";el("pages").append(b);
  });
  el("send").textContent=embedded?"Save a copy":"Send to PC ("+queue.length+")";
  draw();

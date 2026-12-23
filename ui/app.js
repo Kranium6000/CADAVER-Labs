@@ -768,7 +768,7 @@ function draw() {
   detailLayer();
   updateMark();
   prepareStudioShadow();
-  if(renderTier===0)rasterView(w,h);
+  if(renderTier===0&&!mesh?.material.vertexColors)rasterView(w,h);
   else if(supportsResolve()&&+$("contactAO").value)refineView(settlePass.epoch,true);
   else renderer.render(scene,camera);
   cr.render(cs, cc);
@@ -1504,6 +1504,35 @@ function bevelShader(shader){
 }
 function bevelBone(shader){boneSurface(shader);bevelShader.call(this,shader);}
 function bevelPlain(shader){softenShadow(shader);bevelShader.call(this,shader);}
+// A face carries a category independent of material colour. Screen-space
+// marks remain legible across model scales, viewing angles and lighting.
+function inspectionMarks(shader){
+  shader.vertexShader="attribute float cadFace; varying float cadMark;\n"+
+    shader.vertexShader.replace("#include <begin_vertex>","#include <begin_vertex>\ncadMark=cadFace;");
+  shader.fragmentShader="varying float cadMark;\n"+shader.fragmentShader.replace("#include <dithering_fragment>",`
+    #include <dithering_fragment>
+    if(abs(cadMark)>.5){
+      vec2 xy=gl_FragCoord.xy;
+      float ink;
+      if(cadMark>1.5){
+        // Steep underside, with the build plate contact area excluded.
+        ink=1.-smoothstep(1.,2.,abs(mod(xy.x-xy.y,10.)-5.));
+      }else{
+        vec2 d=abs(mod(xy,18.)-9.);
+        float bar=max(d.x-4.5,d.y-1.);
+        if(cadMark>0.)bar=min(bar,max(d.y-4.5,d.x-1.));
+        ink=1.-smoothstep(-.35,.55,bar);
+      }
+      vec3 base=gl_FragColor.rgb;
+      if(cadMark<0.){
+        gl_FragColor.rgb=mix(base*.56,vec3(1.),ink);
+      }else{
+        gl_FragColor.rgb=mix(mix(base,vec3(1.),.30),vec3(.025),ink);
+      }
+    }
+  `);
+}
+function studioInspection(shader){inspectionMarks(shader);softenShadow(shader);}
 function style() {
   if (!mesh) return;
   const basic=renderTier<2;
@@ -1546,6 +1575,10 @@ function style() {
     m.userData.polishGeometry=mesh.geometry;
     m.onBeforeCompile=bevel?polishedBevel:polishedBone;
   }else delete m.userData.polishGeometry;
+  if(m.vertexColors)m.onBeforeCompile=renderTier<3?inspectionMarks:studioInspection;
+  $("faceKey").hidden=!m.vertexColors||!mesh.visible;
+  $("diffKey").hidden=!mesh.userData.diff;
+  $("overKey").hidden=!!mesh.userData.diff;
   // Three caches programs per material, but the uniform dictionary belongs
   // to the last compiled hook. Drop that binding when changing shader family.
   if(previousHook!==m.onBeforeCompile&&previousHook!==T.Material.prototype.onBeforeCompile)m.dispose();
@@ -1556,9 +1589,11 @@ function style() {
   m.dithering=true;
   m.roughness = [0.83,0.38,0.3,.68,.26,.26][$("finish").selectedIndex];
   m.metalness = $("finish").selectedIndex === 2 ? 0.53 : 0;
-  m.wireframe = $("wire").checked;
+  // Preserve the inspection marks even in ASCII and wireframe modes.
+  // Show the original display preferences again when inspection ends.
+  m.wireframe = $("wire").checked && !m.vertexColors;
   m.transparent = $("ghost").checked;
-  m.opacity = m.transparent ? 0.4 : 1;
+  m.opacity = m.transparent ? (m.vertexColors ? .78 : .4) : 1;
   let i = $("axis").selectedIndex - 1;
   m.clippingPlanes =
     i < 0
@@ -2360,21 +2395,21 @@ function display(buff, reset, added = null, draft = false) {
     center = box.getCenter(new V());
   if (reset) size = dims.length();
   const colors = new Float32Array(pos.length).fill(1);
-  for (let j = 0; j < pos.length; j += 3)
-    if (
-      g.attributes.normal.array[j + 2] < -0.7071 &&
-      pos[j + 2] > box.min.z + 0.01
-    ) {
-      colors[j + 1] = 0.055;
-      colors[j + 2] = 0.01;
-    }
-  if (added !== null) {
-    for(let i=0;i<colors.length;i+=3) {
-      colors[i]=i<added*9?0.04:1;
-      colors[i+1]=i<added*9?0.85:0.045;
-      colors[i+2]=i<added*9?0.28:0.02;
+  const categories=new Int8Array(n*3);
+  for(let f=0;f<n;f++){
+    const j=f*9;
+    const over=g.attributes.normal.array[j+2]<-Math.SQRT1_2 &&
+      Math.max(pos[j+2],pos[j+5],pos[j+8])>box.min.z+.01;
+    const mark=added===null?(over?2:0):(f<added?1:-1);
+    if(!mark)continue;
+    categories.fill(mark,f*3,f*3+3);
+    for(let i=j;i<j+9;i+=3){
+      colors[i]=mark===1 ? .06 : 1;
+      colors[i+1]=mark===1 ? .52 : .48;
+      colors[i+2]=mark===1?1:.035;
     }
   }
+  g.setAttribute("cadFace",new T.BufferAttribute(categories,1));
   printBounds=added===null?dims.toArray():null;updateFit();
   $("analysis").textContent = added === null ?
     (parts.length > 1 && parts.filter(p=>p.checked).length > 1 ?
@@ -2798,6 +2833,7 @@ async function compareMeshes(code,p,id) {
   new DataView(bytes.buffer).setUint32(80,(bytes.byteLength-84)/50,true);
   clearPending();
   if (bytes.length===84) {
+    $("faceKey").hidden=true;
     if (mesh) mesh.visible=false;
     clearMeasure();
     $("dims").textContent="";
@@ -2807,7 +2843,7 @@ async function compareMeshes(code,p,id) {
   } else {
     display(bytes.buffer,reset,(a.byteLength-84)/50);
     reset=false;
-    msg("Difference · green added / red removed");
+    msg("Difference · + Added / − Removed");
   }
   feedback("Updated");
 }
@@ -2822,7 +2858,7 @@ function printStats(pos,dims) {
     const length=normal.length();
     area+=length;
     volume+=a.dot(normal);
-    if(normal.z < -0.707107*length && Math.max(pos[i+2],pos[i+5],pos[i+8])>box.min.z+0.01) steep+=length;
+    if(normal.z < -Math.SQRT1_2*length && Math.max(pos[i+2],pos[i+5],pos[i+8])>box.min.z+0.01) steep+=length;
   }
   return [
     "Solid volume ≈ "+(Math.abs(volume)/6000).toFixed(2)+" cm³",
@@ -2925,12 +2961,18 @@ function controls(saved = {}, selected) {
       if (numeric) input.step = slider?.step || "any";
     }
     if (!slider && !bool) input.className = "grow";
+    function markChanged(changed){
+      input.classList.toggle("changed",changed);
+      field.classList.toggle("editedValue",changed);
+      if(changed)input.setAttribute("aria-description",Locale.translate("Changed from default")+" · "+initial);
+      else input.removeAttribute("aria-description");
+    }
     function sync(x) {
       params[k] = x;
       input.value = x;
       input.checked = !!x;
       if (slider) slider.value = x;
-      input.classList.toggle("changed", x !== initial);
+      markChanged(x !== initial);
     }
     setters.set(k,sync);
     sync(val);
@@ -2948,7 +2990,7 @@ function controls(saved = {}, selected) {
           ? Number(input.value)
           : input.value;
       if (slider) slider.value = params[k];
-      input.classList.toggle("changed", params[k] !== initial);
+      markChanged(params[k] !== initial);
       refresh();
     };
     if (slider) {
@@ -3379,7 +3421,7 @@ function pinPosition(x,y){
  el.style.left=Math.max(4,Math.min(view.clientWidth-el.offsetWidth-5,x+18))+"px";
  el.style.top=Math.max(4,Math.min(view.clientHeight-el.offsetHeight-6,y+18))+"px";
 }
-function closePin(){editingPin=-1;$("pinEditor").hidden=true;}
+function closePin(){view.querySelectorAll(".editingPoint").forEach(n=>n.classList.remove("editingPoint"));editingPin=-1;$("pinEditor").hidden=true;}
 function editPin(i){
  if(pendingTurn||!currentPoints()[i])return;
  editingPin=i;$("pinLabel").textContent=ux("Point ","Punkt ")+(i+1)+" · "+currentPoints()[i].join(" / ")+" mm";
@@ -3405,6 +3447,7 @@ function updateMark(){
  if(!camera)return;
  camera.updateMatrixWorld();
  nodes.forEach((node,i)=>{
+   node.classList.toggle("editingPoint",i===editingPin);
    if(!pts[i]||document.body.classList.contains("final")){node.hidden=true;return;}
    const p=new V(...pts[i]).project(camera);
    node.hidden=Math.abs(p.z)>1;
@@ -4061,8 +4104,8 @@ async function reviewVideo(id,data){
    (f.displayHint?(Locale.language==="sv"?" · Möjlig display":" · Possible display"):"");
  let currentFrame=0;
  const preview=i=>{const f=data.frames[i];if(!f)return;
-   buttons.children[currentFrame]?.classList.remove("currentStill");currentFrame=i;
-   buttons.children[i]?.classList.add("currentStill");
+   buttons.children[currentFrame]?.classList.remove("currentStill");buttons.children[currentFrame]?.removeAttribute("aria-current");currentFrame=i;
+   buttons.children[i]?.classList.add("currentStill");buttons.children[i]?.setAttribute("aria-current","true");
    $("toggleStill").textContent=selected.has(i)?ux("✓ Included · Remove","✓ Vald · Ta bort"):ux("+ Include frame","+ Välj bild");$("videoStill").src=f.image;$("viewTime").textContent=frameLabel(f);};
  const buttons=$("videoFrames");buttons.replaceChildren();
  let showAll=false;
@@ -4330,7 +4373,7 @@ $("versionCompare").onclick=()=>{
  versionReference={index:railSelected,code:ref.code,params:ref.params};
  difference="version";$("legend").hidden=false;$("export").title="Exit Diff to export";
  buttons();preview();renderVersionRail();
- $("versionDetails").textContent=versionLabel(selectedRev)+" ↔ "+versionLabel(railSelected)+" · "+tr("Green added · Red removed");
+ $("versionDetails").textContent=versionLabel(selectedRev)+" ↔ "+versionLabel(railSelected)+" · "+tr("+ Added · − Removed");
 };
 $("versionExitDiff").onclick=()=>{if(busy)return;difference="";versionReference=null;$("legend").hidden=true;$("export").title="";buttons();preview();renderVersionRail();};
 $("versionPreview").onclick=async()=>{

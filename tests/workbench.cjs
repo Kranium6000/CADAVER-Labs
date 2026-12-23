@@ -8,6 +8,7 @@ const fs=require("fs"),assert=require("node:assert/strict"),path=require("node:p
    const ico=fs.readFileSync("CADAVER.ico");
    const rows=[],images={},records=[];let session,packageExport=false,diffRequests=0;
    const errors=[];p.on("pageerror",e=>errors.push(e.message));
+   p.on("console",m=>{if(/Shader Error|VALIDATE_STATUS false/.test(m.text()))errors.push(m.text());});
    await p.route("http://127.0.0.1/**",async route=>{
      const r=route.request(),key=new URL(r.url()).pathname.slice(1);
      if(["","i18n.js","inspection-i18n.js","views.js","app.js","flow.js","three.js","qr.js","peerjs.min.js","direct.js"].includes(key))return route.fulfill({path:"ui/"+(key==="three.js"?"three.min.js":key||"index.html")});
@@ -73,12 +74,25 @@ const fs=require("fs"),assert=require("node:assert/strict"),path=require("node:p
    await p.waitForFunction(()=>!busy&&difference==="version");
    assert.equal(diffRequests,2);
    assert(await p.evaluate(()=>mesh.userData.diff&&mesh.visible));
+   assert(await p.isVisible("#diffKey"));
+   assert.match(await p.innerText("#diffKey"),/\+.*−/);
+   assert(await p.evaluate(()=>mesh.geometry.attributes.cadFace.array.every(x=>Math.abs(x)===1)));
    await p.screenshot({path:"VersionDiff.png"});
    await p.click("#versionExitDiff");await p.waitForFunction(()=>!busy&&previousFull);
    p.once("dialog",d=>d.accept());await p.click("#versionRestore");
    await p.waitForFunction(()=>!busy&&params.height===30);
    assert.equal(await p.evaluate(()=>selectedRev),1);
    await p.click("#closeVersions");
+   await p.evaluate(()=>{
+     $("over").checked=true;style();
+     if($("faceKey").hidden||$("overKey").hidden||!$("diffKey").hidden)throw Error("Missing overhang key");
+     const marks=mesh.geometry.attributes.cadFace.array;
+     for(let i=0;i<marks.length;i+=3){
+       if(![0,2].includes(marks[i])||marks[i]!==marks[i+1]||marks[i]!==marks[i+2])throw Error("Partial face marking");
+     }
+     $("over").checked=false;style();
+     if(!$("faceKey").hidden)throw Error("Inspection key remained visible");
+   });
    await p.click("#inspectQuick");
    assert.equal(await p.evaluate(()=>$("axis").selectedIndex),3);
    await p.evaluate(()=>{$("sectionRange").value="25";$("sectionRange").dispatchEvent(new Event("input",{bubbles:true}));});

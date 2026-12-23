@@ -13,7 +13,7 @@ Inspect model|Inspektera modell
 Close inspection|Stäng inspektion
 Section position|Snittets position
 Flip|Vänd
-Open section · orange contour marks the cut. Preview only.|Öppet snitt · orange kontur markerar snittet. Endast förhandsvisning.
+Open section · outline marks the cut. Preview only.|Öppet snitt · konturen markerar snittet. Endast förhandsvisning.
 Exploded view|Sprängskiss
 Separation|Separation
 Disconnected mesh shells only. Export positions are unchanged.|Endast separata meshskal. Exportpositionerna ändras inte.
@@ -295,7 +295,7 @@ Session ended. Reopen CADAVER.|Sessionen har avslutats. Öppna CADAVER igen.
 Turn off Section before measuring|Stäng av Snitt innan du mäter
 Source file unavailable|Källfilen är inte tillgänglig
 No solid difference detected|Ingen skillnad i volym hittades
-Difference · green added / red removed|Skillnad · grönt tillagt / rött borttaget
+Difference · + Added / − Removed|Skillnad · + Tillagt / − Borttaget
 Exit Diff to export the current model|Avsluta jämförelsen för att exportera aktuell modell
 Exit Diff to inspect the model|Avsluta jämförelsen för att granska modellen
 Exit Diff to export|Avsluta jämförelsen för att exportera
@@ -574,7 +574,7 @@ Redo · Ctrl Y|Gör om · Ctrl Y
 Pin A|Fäst A
 Pin current parameters as reference|Fäst aktuella parametrar som referens
 Swap current and reference|Växla mellan aktuellt läge och referens
-Green added · Red removed|Grönt tillagt · Rött borttaget
++ Added · − Removed|+ Tillagt · − Borttaget
 Diff|Skillnad
 Exit diff|Avsluta jämförelse
 Reset Defaults|Återställ
@@ -764,6 +764,7 @@ Object.assign(sv,{
  "Frames saved. Return to your PC and choose Review video to select keyframes.":"Bilder sparade. Välj Granska video på datorn för att välja nyckelbilder.",
  "Saved. Choose Review video on your PC. Transcription starts automatically.":"Sparat. Välj Granska video på datorn. Transkriberingen startar automatiskt."
 });
+Object.assign(sv,{"Changed from default":"Ändrat från standardvärdet","◆ Changed from default":"◆ Ändrat från standardvärdet","/// Overhangs > 45°":"/// Överhäng > 45°"});
 function translate(s){
  if(lang!=="sv")return s;
  if(s.includes("Solid volume ≈ "))return s
